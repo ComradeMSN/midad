@@ -1,0 +1,138 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Midad.Models;
+using Midad.ViewModels;
+
+namespace Midad.Views;
+
+public partial class MainWindow : Window
+{
+    public MainWindow()
+    {
+        InitializeComponent();
+        // Tunnel so tool shortcuts work even when a child control has focus.
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        Loaded += (_, _) => ReassertSelection();
+    }
+
+    private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
+
+    /// <summary>TreeView initialisation can leave the selection empty; put it back so Mode / Opacity stay filled.</summary>
+    private void ReassertSelection()
+    {
+        if (Vm is not { } vm) return;
+        var sel = vm.SelectedLayer ?? vm.CurrentLayers.FirstOrDefault();
+        vm.SelectedLayer = null;
+        vm.SelectedLayer = sel;
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        if (ctrl)
+        {
+            switch (e.Key)
+            {
+                case Key.D0 or Key.NumPad0: vm.FitToScreenCommand.Execute(null); e.Handled = true; break;
+                case Key.D1 or Key.NumPad1: vm.ActualSizeCommand.Execute(null); e.Handled = true; break;
+                case Key.Z when shift: vm.NotYetCommand.Execute("Redo (Step 1.3)"); e.Handled = true; break;
+                case Key.Z: vm.NotYetCommand.Execute("Undo (Step 1.3)"); e.Handled = true; break;
+                case Key.Y: vm.NotYetCommand.Execute("Redo (Step 1.3)"); e.Handled = true; break;
+                case Key.D: vm.NotYetCommand.Execute("Deselect (Step 1.5)"); e.Handled = true; break;
+            }
+            return;
+        }
+
+        // Single-key shortcuts are ignored while typing in a text box.
+        if (FocusManager?.GetFocusedElement() is TextBox) return;
+        if (e.KeyModifiers != KeyModifiers.None) return;
+
+        switch (e.Key)
+        {
+            case Key.B: vm.SelectToolByKey("B"); break;
+            case Key.E: vm.SelectToolByKey("E"); break;
+            case Key.F: vm.SelectToolByKey("F"); break;
+            case Key.W: vm.SelectToolByKey("W"); break;
+            case Key.S: vm.SelectToolByKey("S"); break;
+            case Key.K: vm.SelectToolByKey("K"); break;
+            case Key.L: vm.SelectToolByKey("L"); break;
+            case Key.M: vm.SelectToolByKey("M"); break;
+            case Key.T: vm.SelectToolByKey("T"); break;
+            case Key.G: vm.SelectToolByKey("G"); break;
+            case Key.X: vm.SwapColorsCommand.Execute(null); break;
+            case Key.OemOpenBrackets: vm.NudgeSize(-1); break;
+            case Key.OemCloseBrackets: vm.NudgeSize(1); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private void Exit_Click(object? sender, RoutedEventArgs e) => Close();
+
+    // ----- Colors -----
+
+    private void Primary_Pressed(object? sender, PointerPressedEventArgs e) => Vm?.EditPrimaryCommand.Execute(null);
+    private void Secondary_Pressed(object? sender, PointerPressedEventArgs e) => Vm?.EditSecondaryCommand.Execute(null);
+
+    private void Swatch_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: SwatchItem s } c && Vm is { } vm)
+            vm.PickSwatch(s, e.GetCurrentPoint(c).Properties.IsRightButtonPressed);
+    }
+
+    private void Hex_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { Vm?.CommitHex(); e.Handled = true; }
+    }
+
+    private void Hex_LostFocus(object? sender, RoutedEventArgs e) => Vm?.CommitHex();
+
+    // ----- Layers -----
+
+    private void LayerName_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: LayerNode n }) n.IsEditing = true;
+    }
+
+    private void Rename_PropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty && sender is TextBox { IsVisible: true } tb)
+        {
+            tb.Focus();
+            tb.SelectAll();
+        }
+    }
+
+    private void Rename_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Escape && sender is Control { DataContext: LayerNode n })
+        {
+            n.IsEditing = false;
+            e.Handled = true;
+        }
+    }
+
+    private void Rename_LostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: LayerNode n }) n.IsEditing = false;
+    }
+
+    private void LayerMenu_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: LayerNode n, Tag: string tag } || Vm is not { } vm) return;
+        if (tag.StartsWith("mode:")) n.BlendMode = tag[5..];
+        else if (tag.StartsWith("op:")) n.Opacity = double.Parse(tag[3..]);
+        else switch (tag)
+        {
+            case "rename": n.IsEditing = true; break;
+            case "duplicate": vm.DuplicateLayerCommand.Execute(n); break;
+            case "convert": vm.ConvertRoleCommand.Execute(n); break;
+            case "delete": vm.DeleteLayerCommand.Execute(n); break;
+        }
+    }
+}

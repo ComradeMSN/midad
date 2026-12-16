@@ -1,0 +1,215 @@
+# CLAUDE.md — Midad (Cartography & Historical Mapping Studio)
+
+## 1. Project Identity & Core Vision
+**Midad** (from Arabic *مِداد* — ink / vast expanse; written in Latin characters to bridge Arabic and English naturally) is a specialized native desktop cartography and historical mapping studio. It is a purpose-built readaptation of **Paint.NET’s speed, pixel-exactness, compact density, and keyboard shortcuts**, combined with **GIMP’s rich layer tree**, engineered specifically for multi-era, bilingual (`ENG` & `AR`) historical maps at resolutions from **1080p routinely up to 12K–16K, and max 24K (`24,000 × 12,000` px)**.
+
+### Target Cartographic Style & Workflow
+- **Visual Style:** Historical/political mapping—muted warm brownish-tan landmass (`#ABA194`), slate blue oceans (`#34587C`), crisp `1px–9px` black (`#000000`) borders and coastlines, pure red (`#FF0000`) frontlines/borders, subtle multiplied grayscale hillshade/topography, faint `0,0`-distance border/coastline glow, customizable striped occupation tints, multi-color dashed disputed borders, crisp placed flags (NO shadows on flags), bilingual (`ENG`/`AR`) straight and curved state/city/region/sea labels, and timestamp year labels (e.g., `1945` bold italic with outline stroke and drop shadow).
+- **UI Theme:** Dark Mode by default (`#202020` / `#282828` panels, `1px` `#3D3D3D` borders, `#2B2B2B` workspace backdrop). Dense, compact, Paint.NET-like near-duplicate layout with zero wasted padding.
+- **Zero Photo-Editor Bloat:** Do NOT build artistic photo filters (oil painting, pencil sketch, sepia, frosted glass, clouds, fractals, red-eye removal, curves/levels), do NOT include a color wheel, and NEVER destructively rasterize text.
+- **Zero Unicode Emojis in UI:** NEVER use Unicode emojis (`👁`, `🔒`, `📁`, `🗑`, `⇄`, `🚩`, etc.) anywhere in the UI. All icons must be crisp `16×16` SVG vector `<Path Data="..." />` / `PathIcon` geometries in `Models/Icons.cs`, styled cleanly like Paint.NET and GIMP.
+- **Pixel-Exact Cartography:** Hard-edge (non-anti-aliased) border drawing and border-preserving fills by default.
+
+---
+
+## 2. Tech Stack & Mandatory Engineering Rules
+- **Language / Runtime:** C# / `.NET 11.0` (`TargetFramework: net11.0`, `Nullable: enable`, `CommunityToolkit.Mvvm 8.4.2`)
+- **UI Framework:** Avalonia UI `12.2.0` (MVVM pattern, `x:CompileBindings="False"` on `MainWindow`)
+  - **CRITICAL THEME RULE:** Uses `Avalonia.Themes.Fluent2` (`<Fluent2Theme />` in `App.axaml`). NEVER replace `<Fluent2Theme />` with `<FluentTheme />`.
+  - **CRITICAL XAML RULE:** NEVER put `--` anywhere inside XML comments `<!-- ... -->` in `.axaml` files (throws `AVLN1001`).
+  - **CRITICAL FLUENT2 SIZING RULE:** Compact `TextBox` (`TextBox.num`) and `ComboBox` (`ComboBox.compact`) styles MUST explicitly set `MinWidth="0"` and `MinHeight="0"` so Fluent2Theme defaults do not overflow narrow grid columns or overlap `NumericStepper` arrows. `Slider.thin` MUST have `Height="24"` so slider thumbs are never clipped.
+  - **CRITICAL DATA CONTEXT & TREEVIEW RULE:** `App.axaml.cs` explicitly wires `DataContext = new MainWindowViewModel()`. `MainWindow.Loaded` and `[Eras | Global Stack]` tab switching must re-assert `SelectedLayer` when needed so `TreeView` initialization never leaves the top `Mode` & `Opacity` controls blank.
+- **2D Rendering:** `SkiaSharp` (bundled transitively via `Avalonia.Desktop 12.2.0`), rendered inside `Controls/MapCanvasControl.cs` using `ICustomDrawOperation` and `ISkiaSharpApiLeaseFeature`.
+  - **CRITICAL SKIASHARP 3.119 RULE:** `SKSamplingOptions` is passed to `SKCanvas.DrawImage(SKImage, SKRect src, SKRect dst, SKSamplingOptions)`, NOT `DrawBitmap`. After mutating `SKBitmap.GetPixelSpan()`, ALWAYS call `tile.NotifyPixelsChanged()`.
+- **Arabic Text Shaping:** `HarfBuzzSharp` + `SkiaSharp`.
+- **Geo-Projection Math:** `Proj4Net` + 3/4-point Affine/Homography/TPS landmark calibration.
+- **Project Archive Format:** `.midad` (ZIP archive containing `manifest.json`, lossless PNGs of non-empty tiles, vector/label/era metadata, projection calibration, and embedded flag/reference assets).
+
+### 2.1 Sparse 512×512 Tiled Raster Engine (12K–24K Requirement)
+A single uncompressed 24K RGBA layer requires ~1.15 GB RAM and exceeds standard GPU texture limits. Therefore:
+- Every raster layer is backed by `Engine/TileBuffer.cs`: a sparse `Dictionary<(int tx, int ty), SKBitmap>` of **`512 × 512`** (`SKColorType.Bgra8888`, `SKAlphaType.Premul`) tiles. Transparent/unpainted regions allocate **0 bytes**.
+- Viewport rendering composites **only tiles intersecting the visible screen** (`SKFilterMode.Nearest` at `>= 100%` zoom; `SKFilterMode.Linear` + cached overview/mipmap pyramid when zoomed far out `< 25%`).
+- Subtle `1px` Pixel Grid renders automatically over the canvas at `>= 400%` zoom.
+- **Undo/Redo (`Engine/UndoHistory.cs`):** Command pattern (`TileEditSession` -> `TileDiffCommand`) snapshotting ONLY modified `512 × 512` tile byte arrays per stroke/fill (max 50 steps).
+- **24K PNG Import/Export:** Large imported PNGs (12K–24K) are sliced into sparse `512×512` tiles (skipping fully transparent tiles). PNG export composites and streams `512px`-tall horizontal strips directly to the PNG encoder so 24K exports never exceed RAM.
+
+---
+
+## 3. Workspace Layout & UI Design
+
+### 3.1 Top Area (3 Compact Rows)
+1. **Row 1 (24px — Menu & Language Switcher):**
+   - Menu: `File | Edit | View | Layers | Projection | Export`
+   - `View` includes `Fit to Screen (Ctrl+0)` and `Actual Size 100% (Ctrl+1)`.
+   - `Edit` includes `Undo (Ctrl+Z)` and `Redo (Ctrl+Y)`.
+   - Right side: Global **`[ ENG | AR ]`** segmented bilingual toggle.
+2. **Row 2 (34px — Quick Actions & Dynamic Tool Options Bar):**
+   - Quick vector-icon strip: `New`, `Open`, `Save`, `Undo`, `Redo`, `Cut`, `Copy`, `Paste`, `Deselect`.
+   - Active tool icon + name, followed by **Dynamic Tool Options** showing ONLY the parameters relevant to the active tool.
+   - Uses custom reusable controls:
+     - `Controls/NumericStepper.cs`: numeric `TextBox` (`MinWidth = 0`) + `▲ / ▼` `RepeatButton`s + **MouseWheel** stepping + `Enter`/focus-loss commit.
+     - `Controls/PercentBar.cs`: Paint.NET-style clickable/draggable `0–100%` horizontal progress bar + **MouseWheel** stepping.
+3. **Row 3 (28px — Document Tab Strip):**
+   - Document tabs with mini map preview thumbnail and close button (e.g., `Europe_1945.midad`).
+
+### 3.2 Left Dock (~215px Wide — Stacked Vertically)
+1. **Top: `Tools` Box (`5-column × 2-row` Grid of `30×30px` Vector-Icon Buttons):**
+   - `B` Hard Brush / Pencil
+   - `E` Eraser
+   - `F` Paint Bucket
+   - `W` Magic Wand
+   - `S` Lasso Select
+   - `K` Color Picker / Eyedropper
+   - `L` 4-Control-Point Line / Bezier Curve
+   - `M` Move / Transform
+   - `T` Text & Curved Labels
+   - `G` Personal Flag & Symbol Library
+2. **Bottom: `Colors` Panel (Directly Under `Tools` — NO Color Wheel):**
+   - Overlapping filled Primary (`#000000`) and Secondary (`#ABA194`) squares + crisp vector `Swap (X)` button.
+   - **Default Swatches (`18×18px` squares):** Pure Black (`#000000`), Frontline Red (`#FF0000`), Base Land/Background (`#ABA194`), Ocean Slate (`#34587C`), White (`#FFFFFF`), Forest Green (`#4A6B4E`), Imperial Gold (`#D4AF37`). No pre-loaded country palette!
+   - **Auto-Learned Nation Swatches:** When placing a Flag or State Label over a filled territory color (with `Auto-Learn Nation Swatch` enabled), automatically register a sleek clickable swatch chip (`[Color Box] [Mini Flag] Name`, e.g., `USSR`) below the default swatches for 1-click reuse.
+   - Compact `R / G / B / A` thin sliders (`Height="24"`) + `42px` `0–255` numeric boxes + `Hex` box (supports 6-digit RGB & 8-digit ARGB).
+
+### 3.3 Center Canvas & Bottom Status Bar
+- `#2B2B2B` workspace backdrop framing the map sheet with a subtle drop shadow and transparency checkerboard underneath (`MapCanvasControl`).
+- Viewport navigation: `MouseWheel` (and `Ctrl+MouseWheel`) zooms `5%–1600%` centered on the cursor; `Space + LeftDrag` or `MiddleMouseDrag` pans; `Ctrl+0` fits to screen; `Ctrl+1` jumps to `100%`.
+- Bottom Status Bar (`26px` tall): `StatusMessage | Width × Height | X: ..., Y: ... | Era: ... | ENG/AR` on the left + Zoom Out (`-`), `5–1600` slider, Zoom In (`+`), and `%` readout on the right.
+
+### 3.4 Right Dock (~250px Wide — GIMP-Style Dual-View Layer Panel)
+- Top View Switcher: **`[ Eras | Global Stack ]`**
+- Shared top controls: `Mode` ComboBox (`Normal`, `Multiply`, `Overlay`) + `Opacity` slider (`0–100%`) synced to `SelectedLayer`.
+- Layer rows (`30px` tall):
+  - Vector Eye visibility toggle (`IsVisible`), `26×18` checkerboard+color thumbnail (`ThumbBrush`), layer-type vector icon, Name (double-click or context-menu `Rename` toggles inline `TextBox`), Blend Mode tag (`Multiply`, `Overlay`), vector Padlock toggle (`IsLocked`).
+  - **`18px` child indentation** inside Era folders (`ItemsPresenter Margin="18,0,0,0"`).
+  - Subtle `#5B9BD5` `3px` left accent bar + `#27313F` tint on the Active Era.
+  - **Right-Click Context Menu** on every layer and folder: `Mode (Normal / Multiply / Overlay)`, `Opacity (25% / 50% / 75% / 100%)`, `Rename`, `Duplicate`, `Convert Role`, `Delete`.
+- Bottom vector-icon bar with styled tooltips (`New Layer`, `New Era`, `Add Glow FX`, `Duplicate`, `Move Up`, `Move Down`, `Delete`).
+- **`Eras` View (Timeline):**
+  - Chronological Era folders (`1945`, `1939`, `1920`). Selecting an Era makes it the Active Era and solos it (hides sibling eras); supports `Clone Era` to copy borders forward and edit only changes.
+  - Contains Era Political Fills & Borders, Occupation Stripes, Placed Flags, Labels, and **References (`.ref`)**.
+  - **Smart `Ctrl+V` Paste:** Pastes clipboard images directly into the active Era as a `.ref` layer (default `50%` opacity, excluded from final PNG export, supports `2/3-Point Pin Georeference` alignment, and Overlay/Underlay preview toggle). Right-click menu allows instant role switching: `Reference <-> Era Map Layer <-> Promote to Global Base`.
+- **`Global Stack` View (Shared Across All Eras):**
+  - `Cities & GeoJSON (.geo)`
+  - `Border Glow (.fx)`
+  - `Topography (.topo)` *(defaults to `Multiply`)*
+  - `Base Ocean / Base Land`
+
+---
+
+## 4. Complete Tool Parameters & Paint.NET Shortcuts
+
+### Global Keyboard & Mouse Shortcuts
+- Tool selection: `B` Brush, `E` Eraser, `F` Bucket, `W` Magic Wand, `S` Lasso, `K` Color Picker, `L` Line/Curve, `M` Move, `T` Text, `G` Flag Library *(shortcuts ignore keystrokes when a `TextBox` has focus)*.
+- `[` / `]` : Decrease / increase active Brush, Eraser, or Line size.
+- `X` : Swap Primary and Secondary colors.
+- `Right-Click Drag` (Brush): Paint using Secondary Color.
+- `Ctrl + Left/Right Click` (Brush): Quick Eyedropper into Primary/Secondary color.
+- `Left-Click` / `Right-Click` (Picker `K`): Pick into Primary / Secondary color.
+- `Shift + Left-Click` (Bucket `F` / Wand `W`): Temporary Global flood fill / selection across the entire layer (replaces colors globally without needing a separate Swap Color button).
+- `Ctrl + Z` : Undo | `Ctrl + Y` or `Ctrl + Shift + Z` : Redo | `Ctrl + D` : Deselect.
+- `Ctrl + V` : Paste image as `.ref` layer in Active Era.
+- `Space + LeftDrag` / `MiddleDrag` : Pan | `MouseWheel` / `Ctrl+Wheel` : Zoom | `Ctrl+0` : Fit | `Ctrl+1` : 100%.
+
+### Dynamic Tool-Specific Options
+| Tool | Key | Options Shown in Top Bar |
+| :--- | :-: | :--- |
+| **Hard Brush** | `B` | `Size (1–200, stepper+wheel)`, `Shape (Circle/Square)`, `Opacity %`, `Hard Edge`, `Border-Lock`, `Pattern (Solid/Stripes)` |
+| **Eraser** | `E` | `Size (1–200, stepper+wheel)`, `Shape (Circle/Square)`, `Opacity %`, `Hard Edge`, `Border-Lock` |
+| **Paint Bucket** | `F` | `Opacity %`, `Tolerance % (0–100, bar+wheel)`, `Contiguous`, **`Gap Jump (0–20px, default 1px)`**, `Border-Lock`, `Fill (Solid/Stripes)` |
+| **Magic Wand** | `W` | `Mode (Replace/Add/Subtract/Intersect)`, `Tolerance %`, `Contiguous`, **`Gap Jump (0–20px, default 1px)`**, *(Phase 4: `Auto-Label HOI4`)* |
+| **Lasso Select** | `S` | `Mode (Replace/Add/Subtract/Intersect)`, `Type (Freehand/Polygon)` |
+| **Color Picker** | `K` | `Sample (Active Layer/Merged)`, `Switch Back After Pick` |
+| **Line / Curve** | `L` | `Size (1–50)`, `Opacity %`, `Type (Line/4-Point Bezier)`, `Style (Solid/Multi-Color Dashed)`, `Hard Edge` |
+| **Move / Transform** | `M` | `Sampling (Crisp Nearest-Neighbor / Smooth Bilinear)`, `Lock Aspect`, *(on `.ref`: `2/3-Point Pin Align`)* |
+| **Text / Labels** | `T` | `Path (Box/Curved)`, `Group (States/Regions/Cities/Seas/YearStamp)`, `Font/Size/Bold/Italic/Spacing`, `Outline`, `Shadow` |
+| **Flag Library** | `G` | `Scale %`, `Auto-Learn Nation Swatch`, `Library Folder`, `Search / Open Library` |
+
+---
+
+## 5. Exact 6-Stage Compiled Render Pipeline (Bottom -> Top)
+Every viewport frame and every exported PNG MUST composite in this deterministic order:
+1. **Base Map:** Global Base Ocean/Land + Active Era Political Fills, Custom Occupation Stripes & Borders.
+2. **Topography:** `.topo` layer(s) in `Multiply` blend mode.
+3. **Glow:** `.fx` live color-extracted `0, 0`-distance border/coastline glow layer.
+4. **Cities:** `.geo` coordinate-driven city dots, battle markers, and city labels.
+5. **Flags:** All placed flags and symbols from the active Era *(no automatic drop shadows on flags)*.
+6. **Labels:** State names, HOI4-style curved empire names, sea/region labels, and Era Year stamp.
+
+*(Editing note: Active `.ref` layers render at 50% opacity during editing via an Overlay/Underlay toggle and are ALWAYS excluded during PNG export.)*
+
+---
+
+## 6. Key Cartography Engines (Detailed Specifications)
+
+### 6.1 Bucket & Magic Wand `Gap Jump` (Island Reach)
+- **Purpose:** Solves cut-off tiny coastal islets (e.g., `1×4px` or `2px` from the mainland) and 1px pinched corners without manually zooming in to color each pixel.
+- **Behavior:** Standard flood fill/selection runs across contiguous target-color pixels within `Tolerance %`. Whenever the frontier hits a non-matching barrier, it checks pixels within circular radius **`Gap Jump` (`0–20px`, default `1px`)**:
+  - `0px`: Strict 4-way contiguous fill (no jumping).
+  - `1px` (default): Jumps across 1px diagonal pinches and 1px hairline gaps.
+  - `2–20px`: Jumps across thin barriers up to `N` pixels wide (like `2px` coastlines) to fill matching target-color islets while still blocked by thicker borders (e.g., `9px` borders).
+  - **Safety:** NEVER paints or selects the barrier/ocean pixels themselves—only pixels matching the original target color within tolerance. Respects `Border-Lock` (`#000000`, `#FF0000`, etc.).
+
+### 6.2 Live Color-Extracted Border Glow (`.fx`)
+- **Purpose:** Replaces the tedious Paint.NET workflow of duplicating borders, deleting land, and running Drop Shadow `(0, 0)` manually.
+- **Behavior:** Non-destructive live effect layer linked to active Map/Base layers. User selects target border/coastline colors to extract (defaults: `#000000` black borders, `#FF0000` pure red borders, plus eyedropper-picked coastline colors) with tolerance. Extracts matching pixels and casts a **`0, 0`-position shadow / faint glow** (configurable Blur Radius, Opacity, Glow Color, and Land-Only vs Both toggle), updating live as borders change.
+
+### 6.3 Custom Selectable Occupation Stripes & Multi-Color Dashed Lines
+- **Occupation Stripes (Bucket & Brush Pattern Mode):** User controls **Stripe Width (px)**, **Gap Distance (px)**, **Angle (°)**, and **1–3 Colors** (supporting transparent gaps so underlying base land/country colors show through).
+  - Stored as a flat internal Region Mask + Pattern Shader so Magic Wand selects an entire striped zone in **1 single click** and stripe thickness/gap/angle remain live-editable.
+- **Multi-Color Dashed Lines (Line/Curve `L`):** Supports 1–3 repeating colors (e.g., Red/Green/Black disputed borders) with customizable dash length, gap length, and easy selection.
+
+### 6.4 Personal Flag & Symbol Library (`G`)
+- Lives in the Left Toolkit (`G`). Connects to a user-maintained local directory on disk (auto-reloaded when new PNGs/SVGs are added).
+- Instant filename search -> click/drag onto canvas -> automatically inserts a new Flag/Symbol layer inside the active Era folder (movable/scalable/toggleable) and optionally registers an Auto-Learned Nation Swatch (`[Color + Flag + Name]`).
+
+### 6.5 Bilingual `_ENG` / `_AR` Twin Engine & Curved Cursive Arabic (`HarfBuzzSharp` + `SkiaSharp`)
+- Labels share layout geometry (`x, y, rotation, curvePoints, styleGroupId`) across `text_en` and `text_ar` (edits to position/curve in one language sync to the other, while supporting RTL alignment and Arabic font overrides).
+- **Text Groups:** Grouping labels (`States`, `Regions`, `Cities`, `Seas`, `YearStamp`) applies font, size, letter spacing, outline stroke, and drop shadow changes across the entire group at once.
+- **Mandatory Arabic Curve Rule:** NEVER position Arabic characters independently by string index (this breaks cursive ligatures). Shape the full Arabic string first using `HarfBuzzSharp` (`Direction.RightToLeft`, `Script.Arabic`, inverting HarfBuzz `+Y` up to Skia `+Y` down) to obtain connected glyph IDs and advances, then place shaped glyphs along `SKPathMeasure` tangents via `SKTextBlobBuilder` / `SKRSXform`.
+
+### 6.6 HOI4-Style Semi-Automatic Curved State Labels
+Triggered after Magic Wand selecting a territory and entering a state name:
+1. Split selection mask into connected components; ignore small exclaves (`< 15%` of main landmass area).
+2. Find interior visual center via Distance Transform (Polylabel).
+3. Run PCA on mainland pixels to detect primary orientation angle; sample 5–7 perpendicular cross-sections to find widest midpoints and fit a cubic Bezier curve.
+4. Auto-calculate font size & letter spacing to fill ~70% of curve length without hitting borders.
+5. Leave **3 draggable Bezier handles** on the generated label for instant manual adjustment.
+
+### 6.7 Projection Calibration, Point-JSON Importer (`.geo`), & Batch Export
+- **Geo-Calibration:** User clicks 3–4 known landmarks on the canvas and enters `(lat, lon)` to compute and save the map's projection transform (`Proj4Net` / Affine / Homography) inside `.midad`.
+- **Point-JSON Importer (Points & Labels ONLY — NO Raw Border Polygons):** Imports AI-generated or curated JSON arrays of `{ type: "capital" | "city" | "battle" | "sea" | "region", en, ar, lat, lon, year?, tier? }`, projecting each `(lat, lon)` directly onto exact canvas `(X, Y)` coordinates with bilingual labels and battle/capital icons.
+- **Batch Exporter:** Export current view PNG or Batch Export any checked combination of `Eras × [ENG, AR]` (e.g., `1939_ENG.png`, `1939_AR.png`, `1945_ENG.png`, `1945_AR.png`) via 512px strip streaming.
+
+---
+
+## 7. Current Repository State & Phased Roadmap
+
+### Existing Files in `Midad.App/` (Step 1.1 built 2026-12-16; `Engine/` and `MapCanvasControl` arrive in Step 1.2)
+- `Midad.App.csproj` (`.NET 11.0`, `Avalonia 12.2.0`, `Avalonia.Themes.Fluent2 12.2.0`, `CommunityToolkit.Mvvm 8.4.2`)
+- `App.axaml` / `App.axaml.cs` (Dark mode + `<Fluent2Theme />` + explicit `DataContext`)
+- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/MapCanvasControl.cs`
+- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`
+- `Models/Icons.cs`, `Models/ToolItem.cs`, `Models/SwatchItem.cs`, `Models/LayerNode.cs`
+- `ViewModels/MainWindowViewModel.cs`, `ViewModels/ViewModelBase.cs`
+- `Views/MainWindow.axaml`, `Views/MainWindow.axaml.cs`
+
+### Development Roadmap (Build Strictly One Milestone at a Time)
+- **Phase 1 — Core 24K Tiled Engine & Paint.NET Shell:**
+  - [x] **Step 1.1:** Avalonia 12.2 Dark UI (`Tools` above `Colors`, Dynamic Tool Options, GIMP Layer Dock, `Fluent2Theme`, zero emojis, zero `--` in XML comments).
+  - [ ] **Step 1.2:** Sparse `512×512` `TileBuffer`, `MapCanvasControl` viewport zoom/pan, pixel grid (`>=400%`), Paint.NET shortcuts (`W`=Magic Wand, `S`=Lasso).
+  - [ ] **Step 1.3–1.4:** `UndoHistory` (`512×512` tile-diff Undo/Redo), Hard Brush (`B`), Eraser (`E`), Color Picker (`K` + `Ctrl+Click`), Border-Lock, brush cursor outline.
+  - [ ] **Step 1.5:** 4-Point Line/Bezier Curve (`L`), Magic Wand (`W`) & Lasso (`S`) with animated marching-ants Selection Mask, Border-Locked Bucket (`F`) with **`Gap Jump`** (`0–20px`, default `1px`) & `Shift+Click` Global replacement.
+  - [ ] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.
+- **Phase 2 — Dual Right Dock, 6-Stage Render Pipeline & Smart References:**
+  Real per-layer `TileBuffer` backing, Era Soloing & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
+- **Phase 3 — Flag Library, Bilingual Text Groups & Curved Cursive Arabic:**
+  `G` Personal Flag Browser pointing to local disk folder, Auto-Learned Nation Swatches, `[ENG | AR]` live object layer, Text Groups with Stroke/Shadow, `HarfBuzzSharp` + `SkiaSharp` curved Arabic.
+- **Phase 4 — HOI4 Auto-Labeling, Point-JSON & Batch Export:**
+  Magic-Wand-to-Curved-Label pipeline, 3/4-pt Geo-Calibration + `.geo` Point-JSON importer (`cities`, `capitals`, `battles`, `seas`, `regions`), Batch Era×Language PNG Exporter.
+
+---
+
+## 8. Working Protocol for Claude Code (Pro Session Rules)
+1. Inspect existing files in `Midad.App/` before modifying them; preserve `Avalonia 12.2.0`, `<Fluent2Theme />`, `MinWidth="0"` compact styles, and existing shortcuts (`W`=Wand, `S`=Lasso).
+2. Implement one small step at a time, run `dotnet build` / `dotnet run` to verify zero errors/warnings, and let the user test visually before moving to the next step.
+3. Keep `git status` clean (`.gitignore` excludes `bin/` and `obj/`) and commit after every verified milestone.

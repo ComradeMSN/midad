@@ -1,0 +1,452 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Midad.ViewModels"
+        xmlns:m="using:Midad.Models"
+        xmlns:c="using:Midad.Controls"
+        x:Class="Midad.Views.MainWindow"
+        x:CompileBindings="False"
+        Title="Midad"
+        Width="1440" Height="880" MinWidth="1000" MinHeight="600"
+        WindowStartupLocation="CenterScreen" WindowState="Maximized"
+        Background="{StaticResource PanelBrush}">
+
+  <Window.Styles>
+    <Style Selector="TreeView.layers TreeViewItem">
+      <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+    </Style>
+    <Style Selector="Border.row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.row.activeEra">
+      <Setter Property="Background" Value="{StaticResource ActiveEraBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    </Style>
+    <Style Selector="StackPanel.opt">
+      <Setter Property="Orientation" Value="Horizontal" />
+      <Setter Property="Spacing" Value="4" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="24,34,28,*,26">
+
+    <!-- Row 1: menu and language switcher -->
+    <Border Grid.Row="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <Border DockPanel.Dock="Right" Margin="0,2,6,2" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Classes="seg" GroupName="lang" Content="ENG" IsChecked="{Binding IsEnglish}" />
+            <RadioButton Classes="seg" GroupName="lang" Content="AR" IsChecked="{Binding IsArabic}" />
+          </StackPanel>
+        </Border>
+        <Menu VerticalAlignment="Stretch">
+          <MenuItem Header="_File">
+            <MenuItem Header="New..." InputGesture="Ctrl+N" Command="{Binding NotYetCommand}" CommandParameter="New document" />
+            <MenuItem Header="Open..." InputGesture="Ctrl+O" Command="{Binding NotYetCommand}" CommandParameter="Open (Step 1.6)" />
+            <MenuItem Header="Save" InputGesture="Ctrl+S" Command="{Binding NotYetCommand}" CommandParameter="Save .midad (Step 1.6)" />
+            <Separator />
+            <MenuItem Header="Exit" Click="Exit_Click" />
+          </MenuItem>
+          <MenuItem Header="_Edit">
+            <MenuItem Header="Undo" InputGesture="Ctrl+Z" Command="{Binding NotYetCommand}" CommandParameter="Undo (Step 1.3)" />
+            <MenuItem Header="Redo" InputGesture="Ctrl+Y" Command="{Binding NotYetCommand}" CommandParameter="Redo (Step 1.3)" />
+            <Separator />
+            <MenuItem Header="Cut" InputGesture="Ctrl+X" Command="{Binding NotYetCommand}" CommandParameter="Cut" />
+            <MenuItem Header="Copy" InputGesture="Ctrl+C" Command="{Binding NotYetCommand}" CommandParameter="Copy" />
+            <MenuItem Header="Paste as Reference" InputGesture="Ctrl+V" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)" />
+            <MenuItem Header="Deselect" InputGesture="Ctrl+D" Command="{Binding NotYetCommand}" CommandParameter="Deselect (Step 1.5)" />
+          </MenuItem>
+          <MenuItem Header="_View">
+            <MenuItem Header="Zoom In" Command="{Binding ZoomInCommand}" />
+            <MenuItem Header="Zoom Out" Command="{Binding ZoomOutCommand}" />
+            <Separator />
+            <MenuItem Header="Fit to Screen" InputGesture="Ctrl+0" Command="{Binding FitToScreenCommand}" />
+            <MenuItem Header="Actual Size 100%" InputGesture="Ctrl+1" Command="{Binding ActualSizeCommand}" />
+          </MenuItem>
+          <MenuItem Header="_Layers">
+            <MenuItem Header="New Layer" Command="{Binding NewLayerCommand}" />
+            <MenuItem Header="New Era" Command="{Binding NewEraCommand}" />
+            <MenuItem Header="Add Glow FX" Command="{Binding AddGlowFxCommand}" />
+            <Separator />
+            <MenuItem Header="Duplicate" Command="{Binding DuplicateLayerCommand}" />
+            <MenuItem Header="Delete" Command="{Binding DeleteLayerCommand}" />
+          </MenuItem>
+          <MenuItem Header="_Projection">
+            <MenuItem Header="Calibrate Landmarks..." Command="{Binding NotYetCommand}" CommandParameter="Geo-calibration (Phase 4)" />
+            <MenuItem Header="Import Point JSON (.geo)..." Command="{Binding NotYetCommand}" CommandParameter="Point-JSON import (Phase 4)" />
+          </MenuItem>
+          <MenuItem Header="E_xport">
+            <MenuItem Header="Export PNG..." Command="{Binding NotYetCommand}" CommandParameter="PNG export (Step 1.6)" />
+            <MenuItem Header="Batch Export Eras x Languages..." Command="{Binding NotYetCommand}" CommandParameter="Batch export (Phase 4)" />
+          </MenuItem>
+        </Menu>
+      </DockPanel>
+    </Border>
+
+    <!-- Row 2: quick actions and dynamic tool options -->
+    <Border Grid.Row="1" Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
+      <DockPanel Margin="4,0">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
+          <Button Classes="flat" ToolTip.Tip="New (Ctrl+N)" Command="{Binding NotYetCommand}" CommandParameter="New document"><Path Classes="icon" Data="{x:Static m:Icons.New}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Open (Ctrl+O)" Command="{Binding NotYetCommand}" CommandParameter="Open (Step 1.6)"><Path Classes="icon" Data="{x:Static m:Icons.Open}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Save (Ctrl+S)" Command="{Binding NotYetCommand}" CommandParameter="Save (Step 1.6)"><Path Classes="icon" Data="{x:Static m:Icons.Save}" /></Button>
+          <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="4,0" />
+          <Button Classes="flat" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding NotYetCommand}" CommandParameter="Undo (Step 1.3)"><Path Classes="icon" Data="{x:Static m:Icons.Undo}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Redo (Ctrl+Y)" Command="{Binding NotYetCommand}" CommandParameter="Redo (Step 1.3)"><Path Classes="icon" Data="{x:Static m:Icons.Redo}" /></Button>
+          <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="4,0" />
+          <Button Classes="flat" ToolTip.Tip="Cut (Ctrl+X)" Command="{Binding NotYetCommand}" CommandParameter="Cut"><Path Classes="icon" Data="{x:Static m:Icons.Cut}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Copy (Ctrl+C)" Command="{Binding NotYetCommand}" CommandParameter="Copy"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Paste (Ctrl+V)" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)"><Path Classes="icon" Data="{x:Static m:Icons.Paste}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Deselect (Ctrl+D)" Command="{Binding NotYetCommand}" CommandParameter="Deselect (Step 1.5)"><Path Classes="icon" Data="{x:Static m:Icons.Deselect}" /></Button>
+          <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="6,0" />
+          <Path Classes="icon" Data="{Binding SelectedTool.Icon}" Margin="2,0,4,0" />
+          <TextBlock Text="{Binding SelectedTool.Name}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0" />
+        </StackPanel>
+
+        <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSize}">
+              <TextBlock Classes="lbl" Text="Size" />
+              <c:NumericStepper Width="62" Minimum="1" Maximum="{Binding SizeMax}" Value="{Binding ActiveSize}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowShape}">
+              <TextBlock Classes="lbl" Text="Shape" />
+              <ComboBox Classes="compact" Width="78" SelectedIndex="{Binding ShapeIndex}">
+                <ComboBoxItem Content="Circle" /><ComboBoxItem Content="Square" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSelMode}">
+              <TextBlock Classes="lbl" Text="Mode" />
+              <ComboBox Classes="compact" Width="88" SelectedIndex="{Binding SelModeIndex}">
+                <ComboBoxItem Content="Replace" /><ComboBoxItem Content="Add" /><ComboBoxItem Content="Subtract" /><ComboBoxItem Content="Intersect" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowLassoType}">
+              <TextBlock Classes="lbl" Text="Type" />
+              <ComboBox Classes="compact" Width="88" SelectedIndex="{Binding LassoTypeIndex}">
+                <ComboBoxItem Content="Freehand" /><ComboBoxItem Content="Polygon" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowOpacity}">
+              <TextBlock Classes="lbl" Text="Opacity" />
+              <c:PercentBar Value="{Binding ToolOpacity}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowTolerance}">
+              <TextBlock Classes="lbl" Text="Tolerance" />
+              <c:PercentBar Value="{Binding Tolerance}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowContiguous}">
+              <CheckBox Classes="compact" Content="Contiguous" IsChecked="{Binding Contiguous}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowGapJump}">
+              <TextBlock Classes="lbl" Text="Gap Jump" />
+              <c:NumericStepper Width="54" Minimum="0" Maximum="20" Value="{Binding GapJump}" />
+              <TextBlock Classes="lbl" Text="px" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowHardEdge}">
+              <CheckBox Classes="compact" Content="Hard Edge" IsChecked="{Binding HardEdge}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowBorderLock}">
+              <CheckBox Classes="compact" Content="Border-Lock" IsChecked="{Binding BorderLock}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowPattern}">
+              <TextBlock Classes="lbl" Text="Fill" />
+              <ComboBox Classes="compact" Width="80" SelectedIndex="{Binding PatternIndex}">
+                <ComboBoxItem Content="Solid" /><ComboBoxItem Content="Stripes" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSample}">
+              <TextBlock Classes="lbl" Text="Sample" />
+              <ComboBox Classes="compact" Width="104" SelectedIndex="{Binding SampleIndex}">
+                <ComboBoxItem Content="Active Layer" /><ComboBoxItem Content="Merged" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSwitchBack}">
+              <CheckBox Classes="compact" Content="Switch Back After Pick" IsChecked="{Binding SwitchBack}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowLineType}">
+              <TextBlock Classes="lbl" Text="Type" />
+              <ComboBox Classes="compact" Width="112" SelectedIndex="{Binding LineTypeIndex}">
+                <ComboBoxItem Content="Line" /><ComboBoxItem Content="4-Point Bezier" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowLineStyle}">
+              <TextBlock Classes="lbl" Text="Style" />
+              <ComboBox Classes="compact" Width="130" SelectedIndex="{Binding LineStyleIndex}">
+                <ComboBoxItem Content="Solid" /><ComboBoxItem Content="Multi-Color Dashed" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSampling}">
+              <TextBlock Classes="lbl" Text="Sampling" />
+              <ComboBox Classes="compact" Width="150" SelectedIndex="{Binding SamplingIndex}">
+                <ComboBoxItem Content="Crisp Nearest-Neighbor" /><ComboBoxItem Content="Smooth Bilinear" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowLockAspect}">
+              <CheckBox Classes="compact" Content="Lock Aspect" IsChecked="{Binding LockAspect}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowTextPath}">
+              <TextBlock Classes="lbl" Text="Path" />
+              <ComboBox Classes="compact" Width="76" SelectedIndex="{Binding TextPathIndex}">
+                <ComboBoxItem Content="Box" /><ComboBoxItem Content="Curved" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowTextGroup}">
+              <TextBlock Classes="lbl" Text="Group" />
+              <ComboBox Classes="compact" Width="94" SelectedIndex="{Binding TextGroupIndex}">
+                <ComboBoxItem Content="States" /><ComboBoxItem Content="Regions" /><ComboBoxItem Content="Cities" /><ComboBoxItem Content="Seas" /><ComboBoxItem Content="YearStamp" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowFont}">
+              <TextBox Classes="num" Width="90" Text="{Binding FontName}" ToolTip.Tip="Font" />
+              <c:NumericStepper Width="56" Minimum="4" Maximum="999" Value="{Binding FontSize}" ToolTip.Tip="Font size" />
+              <ToggleButton Classes="flat hl" IsChecked="{Binding FontBold}" ToolTip.Tip="Bold"><TextBlock Text="B" FontWeight="Bold" /></ToggleButton>
+              <ToggleButton Classes="flat hl" IsChecked="{Binding FontItalic}" ToolTip.Tip="Italic"><TextBlock Text="I" FontStyle="Italic" FontFamily="Georgia" /></ToggleButton>
+              <TextBlock Classes="lbl" Text="Spacing" Margin="4,0" />
+              <c:NumericStepper Width="52" Minimum="-20" Maximum="100" Value="{Binding LetterSpacing}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowOutline}">
+              <CheckBox Classes="compact" Content="Outline" IsChecked="{Binding TextOutline}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowShadow}">
+              <CheckBox Classes="compact" Content="Shadow" IsChecked="{Binding TextShadow}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowFlagScale}">
+              <TextBlock Classes="lbl" Text="Scale" />
+              <c:NumericStepper Width="62" Minimum="1" Maximum="1000" Value="{Binding FlagScale}" />
+              <TextBlock Classes="lbl" Text="%" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowAutoLearn}">
+              <CheckBox Classes="compact" Content="Auto-Learn Nation Swatch" IsChecked="{Binding AutoLearn}" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowLibrary}">
+              <TextBlock Classes="lbl" Text="Library" />
+              <TextBox Classes="num" Width="140" Text="{Binding LibraryFolder}" IsReadOnly="True" />
+              <Button Classes="flat" Width="NaN" Padding="8,0" Content="Open Library..." Command="{Binding NotYetCommand}" CommandParameter="Flag library (Phase 3)" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- Row 3: document tabs -->
+    <Border Grid.Row="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Margin="4,0,0,0">
+        <Border Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,1,1,0" CornerRadius="3,3,0,0" Margin="0,3,0,0" Padding="6,0,2,0">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Border Width="32" Height="16" Background="#34587C" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" VerticalAlignment="Center">
+              <Path Data="M4,3 L12,2 L16,6 L22,4 L28,8 L24,12 L14,13 L8,10 L3,8 Z" Fill="#ABA194" Stroke="#000000" StrokeThickness="0.5" />
+            </Border>
+            <TextBlock Text="{Binding DocTitle}" VerticalAlignment="Center" />
+            <Button Classes="flat" Width="18" Height="18" ToolTip.Tip="Close" Command="{Binding NotYetCommand}" CommandParameter="Close document">
+              <Path Classes="icon" Data="{x:Static m:Icons.Close}" StrokeThickness="1.1" />
+            </Button>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- Row 4: docks and canvas -->
+    <Grid Grid.Row="3" ColumnDefinitions="215,*,250">
+
+      <!-- Left dock: Tools above Colors -->
+      <Border Grid.Column="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,1,0">
+        <StackPanel>
+          <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="6,4,6,6">
+            <StackPanel>
+              <TextBlock Text="Tools" Classes="lbl" Margin="0,0,0,4" />
+              <ListBox Classes="tools" ItemsSource="{Binding Tools}" SelectedItem="{Binding SelectedTool}" Background="Transparent" HorizontalAlignment="Left">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Columns="5" Rows="2" /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Panel Background="Transparent" Width="30" Height="30" ToolTip.Tip="{Binding Tip}">
+                      <Path Classes="icon" Data="{Binding Icon}" />
+                    </Panel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+          </Border>
+
+          <Border Padding="6,4,6,6">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Colors" Classes="lbl" />
+              <Grid ColumnDefinitions="Auto,*">
+                <Canvas Width="58" Height="48">
+                  <Border Canvas.Left="20" Canvas.Top="16" Width="30" Height="30" Background="{StaticResource CheckerBrush}"
+                          Cursor="Hand" ToolTip.Tip="Secondary color (click to edit)" PointerPressed="Secondary_Pressed">
+                    <Border Background="{Binding SecondaryBrush}" BorderBrush="#000000" BorderThickness="1" />
+                  </Border>
+                  <Border Canvas.Left="2" Canvas.Top="2" Width="30" Height="30" Background="{StaticResource CheckerBrush}"
+                          Cursor="Hand" ToolTip.Tip="Primary color (click to edit)" PointerPressed="Primary_Pressed">
+                    <Border Background="{Binding PrimaryBrush}" BorderBrush="#FFFFFF" BorderThickness="1" />
+                  </Border>
+                </Canvas>
+                <StackPanel Grid.Column="1" VerticalAlignment="Top" Spacing="2" Margin="4,0,0,0">
+                  <Button Classes="flat" Width="22" Height="22" ToolTip.Tip="Swap colors (X)" Command="{Binding SwapColorsCommand}">
+                    <Path Classes="icon" Data="{x:Static m:Icons.Swap}" />
+                  </Button>
+                  <TextBlock FontSize="11" Foreground="{StaticResource DimTextBrush}" Text="Editing primary" IsVisible="{Binding EditingPrimary}" />
+                  <TextBlock FontSize="11" Foreground="{StaticResource DimTextBrush}" Text="Editing secondary" IsVisible="{Binding EditingSecondary}" />
+                </StackPanel>
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding Swatches}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Width="18" Height="18" Margin="0,0,3,3" Background="{Binding Brush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1"
+                            Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="Swatch_Pressed" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock FontSize="11" Foreground="#6E6E6E" TextWrapping="Wrap" Text="Nation swatches appear here when you place flags or state labels (Phase 3)." IsVisible="{Binding !NationSwatches.Count}" />
+
+              <Grid ColumnDefinitions="14,*,42" RowDefinitions="24,24,24,24,26">
+                <TextBlock Grid.Row="0" Classes="lbl" Text="R" />
+                <Slider Grid.Row="0" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditR}" Margin="0,0,4,0" />
+                <TextBox Grid.Row="0" Grid.Column="2" Classes="num" Text="{Binding EditR, StringFormat='0'}" />
+                <TextBlock Grid.Row="1" Classes="lbl" Text="G" />
+                <Slider Grid.Row="1" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditG}" Margin="0,0,4,0" />
+                <TextBox Grid.Row="1" Grid.Column="2" Classes="num" Text="{Binding EditG, StringFormat='0'}" />
+                <TextBlock Grid.Row="2" Classes="lbl" Text="B" />
+                <Slider Grid.Row="2" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditB}" Margin="0,0,4,0" />
+                <TextBox Grid.Row="2" Grid.Column="2" Classes="num" Text="{Binding EditB, StringFormat='0'}" />
+                <TextBlock Grid.Row="3" Classes="lbl" Text="A" />
+                <Slider Grid.Row="3" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditA}" Margin="0,0,4,0" />
+                <TextBox Grid.Row="3" Grid.Column="2" Classes="num" Text="{Binding EditA, StringFormat='0'}" />
+                <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Classes="lbl" Text="Hex" HorizontalAlignment="Left" />
+                <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Classes="num" Margin="30,2,0,0" Text="{Binding HexText}" KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- Center: workspace and map sheet placeholder (real canvas engine in Step 1.2) -->
+      <Panel Grid.Column="1" Background="{StaticResource WorkspaceBrush}" ClipToBounds="True">
+        <Viewbox Margin="40" Stretch="Uniform">
+          <Border Width="1600" Height="800" Background="{StaticResource CheckerBrush}" BoxShadow="0 4 18 0 #A0000000">
+            <Border Background="#34587C">
+              <Path Fill="#ABA194" Stroke="#000000" StrokeThickness="3"
+                    Data="M520,120 L640,90 L760,140 L820,110 L930,150 L1010,120 L1120,170 L1180,260 L1140,330 L1210,400 L1150,480 L1060,500 L1000,600 L900,620 L860,560 L780,590 L700,540 L640,600 L560,560 L520,470 L450,430 L470,340 L420,280 L470,200 Z M300,420 L360,380 L400,430 L360,480 L310,470 Z" />
+            </Border>
+          </Border>
+        </Viewbox>
+        <TextBlock Text="Map canvas engine (tiles, zoom, pan) arrives in Step 1.2" Foreground="#7A7A7A" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" />
+      </Panel>
+
+      <!-- Right dock: GIMP-style layer panel -->
+      <Border Grid.Column="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Height="28" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="4,3">
+            <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <Grid ColumnDefinitions="*,*">
+                <RadioButton Classes="seg" GroupName="view" Content="Eras" IsChecked="{Binding IsErasView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <RadioButton Grid.Column="1" Classes="seg" GroupName="view" Content="Global Stack" IsChecked="{Binding IsGlobalView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              </Grid>
+            </Border>
+          </Border>
+
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,96,Auto,*" Margin="6,4" IsEnabled="{Binding HasSelectedLayer}">
+            <TextBlock Classes="lbl" Text="Mode" />
+            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:MainWindowViewModel.BlendModes}" SelectedItem="{Binding SelectedLayer.BlendMode}" />
+            <TextBlock Grid.Column="2" Classes="lbl" Text="Opacity" Margin="8,0,4,0" />
+            <c:PercentBar Grid.Column="3" Width="NaN" HorizontalAlignment="Stretch" Value="{Binding SelectedLayer.Opacity}" />
+          </Grid>
+
+          <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
+              <Button Classes="flat" ToolTip.Tip="New Layer" Command="{Binding NewLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewLayer}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="New Era" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Add Glow FX" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Duplicate" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Move Up" Command="{Binding MoveLayerUpCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveUp}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Move Down" Command="{Binding MoveLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveDown}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Delete" Command="{Binding DeleteLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Delete}" /></Button>
+            </StackPanel>
+          </Border>
+
+          <TreeView Name="LayerTree" Classes="layers" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding CurrentLayers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" Background="Transparent">
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate ItemsSource="{Binding Children}">
+                <Border Classes="row" Classes.activeEra="{Binding IsActiveEra}" BorderThickness="3,0,0,0" Height="30">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Mode">
+                        <MenuItem Header="Normal" Tag="mode:Normal" Click="LayerMenu_Click" />
+                        <MenuItem Header="Multiply" Tag="mode:Multiply" Click="LayerMenu_Click" />
+                        <MenuItem Header="Overlay" Tag="mode:Overlay" Click="LayerMenu_Click" />
+                      </MenuItem>
+                      <MenuItem Header="Opacity">
+                        <MenuItem Header="25%" Tag="op:25" Click="LayerMenu_Click" />
+                        <MenuItem Header="50%" Tag="op:50" Click="LayerMenu_Click" />
+                        <MenuItem Header="75%" Tag="op:75" Click="LayerMenu_Click" />
+                        <MenuItem Header="100%" Tag="op:100" Click="LayerMenu_Click" />
+                      </MenuItem>
+                      <Separator />
+                      <MenuItem Header="Rename" Tag="rename" Click="LayerMenu_Click" />
+                      <MenuItem Header="Duplicate" Tag="duplicate" Click="LayerMenu_Click" />
+                      <MenuItem Header="Convert Role (Reference / Era Map Layer)" Tag="convert" Click="LayerMenu_Click" />
+                      <Separator />
+                      <MenuItem Header="Delete" Tag="delete" Click="LayerMenu_Click" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="22,30,20,*,Auto,22" Margin="0,0,4,0">
+                    <ToggleButton Classes="flat" Width="20" Height="20" IsChecked="{Binding IsVisible}" ToolTip.Tip="Visible">
+                      <Path Classes="icon" Data="{Binding EyeIcon}" />
+                    </ToggleButton>
+                    <Border Grid.Column="1" Width="26" Height="18" Background="{StaticResource CheckerBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1">
+                      <Border Background="{Binding ThumbBrush}" Margin="3" />
+                    </Border>
+                    <Path Grid.Column="2" Classes="icon" Data="{Binding Icon}" HorizontalAlignment="Center" />
+                    <Panel Grid.Column="3" Margin="4,0,0,0" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" IsVisible="{Binding !IsEditing}" TextTrimming="CharacterEllipsis" DoubleTapped="LayerName_DoubleTapped" Background="Transparent" />
+                      <TextBox Classes="num" Text="{Binding Name}" IsVisible="{Binding IsEditing}" KeyDown="Rename_KeyDown" LostFocus="Rename_LostFocus" PropertyChanged="Rename_PropertyChanged" />
+                    </Panel>
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
+                      <TextBlock Text="{Binding RoleSuffix}" FontSize="10" Foreground="#7A7A7A" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding ModeTag}" IsVisible="{Binding HasModeTag}" FontSize="10" Foreground="#8FB3D9" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ToggleButton Grid.Column="5" Classes="flat" Width="20" Height="20" IsChecked="{Binding IsLocked}" ToolTip.Tip="Lock">
+                      <Path Classes="icon" Data="{Binding LockIcon}" />
+                    </ToggleButton>
+                  </Grid>
+                </Border>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 5: status bar -->
+    <Border Grid.Row="4" Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0">
+      <DockPanel Margin="6,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <Button Classes="flat" Width="20" Height="20" ToolTip.Tip="Zoom Out" Command="{Binding ZoomOutCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Minus}" /></Button>
+          <Slider Classes="thin" Width="140" Minimum="5" Maximum="1600" Value="{Binding Zoom}" />
+          <Button Classes="flat" Width="20" Height="20" ToolTip.Tip="Zoom In" Command="{Binding ZoomInCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Plus}" /></Button>
+          <TextBlock Text="{Binding ZoomText}" Width="46" TextAlignment="Right" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="{Binding StatusMessage}" MinWidth="260" />
+          <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />
+          <TextBlock Text="{Binding DocSizeText}" />
+          <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />
+          <TextBlock Text="{Binding CursorText}" MinWidth="120" />
+          <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />
+          <TextBlock Text="{Binding EraText}" />
+          <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />
+          <TextBlock Text="{Binding LanguageTag}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

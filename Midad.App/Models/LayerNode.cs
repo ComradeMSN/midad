@@ -1,0 +1,81 @@
+using System.Collections.ObjectModel;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace Midad.Models;
+
+public enum LayerRole { EraFolder, EraMap, Occupation, Flags, Labels, Reference, Cities, Glow, Topography, Base }
+
+public partial class LayerNode : ObservableObject
+{
+    public LayerNode(string name, LayerRole role, Color thumb, LayerNode? parent = null)
+    {
+        _name = name;
+        _role = role;
+        _thumbColor = thumb;
+        Parent = parent;
+        if (role == LayerRole.Topography) _blendMode = "Multiply";
+        if (role == LayerRole.Reference) _opacity = 50;
+    }
+
+    public LayerNode? Parent { get; set; }
+    public ObservableCollection<LayerNode> Children { get; } = new();
+
+    [ObservableProperty] private string _name;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(RoleSuffix))] private LayerRole _role;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon))] private bool _isVisible = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LockIcon))] private bool _isLocked;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ModeTag), nameof(HasModeTag))] private string _blendMode = "Normal";
+    [ObservableProperty] private double _opacity = 100;
+    [ObservableProperty] private bool _isEditing;
+    [ObservableProperty] private bool _isActiveEra;
+    [ObservableProperty] private bool _isExpanded = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ThumbBrush))] private Color _thumbColor;
+
+    public bool IsEra => Role == LayerRole.EraFolder;
+    public IBrush ThumbBrush => new SolidColorBrush(ThumbColor);
+    public Geometry EyeIcon => IsVisible ? Icons.Eye : Icons.EyeOff;
+    public Geometry LockIcon => IsLocked ? Icons.Lock : Icons.Unlock;
+    public string ModeTag => BlendMode == "Normal" ? "" : BlendMode;
+    public bool HasModeTag => BlendMode != "Normal";
+
+    public string RoleSuffix => Role switch
+    {
+        LayerRole.Reference => ".ref",
+        LayerRole.Cities => ".geo",
+        LayerRole.Glow => ".fx",
+        LayerRole.Topography => ".topo",
+        _ => ""
+    };
+
+    public Geometry Icon => Role switch
+    {
+        LayerRole.EraFolder => Icons.Folder,
+        LayerRole.Flags => Icons.Flag,
+        LayerRole.Labels => Icons.Text,
+        LayerRole.Reference => Icons.Reference,
+        LayerRole.Cities => Icons.Pin,
+        LayerRole.Glow => Icons.Glow,
+        LayerRole.Topography => Icons.Topo,
+        LayerRole.Base => Icons.Globe,
+        _ => Icons.Layer
+    };
+
+    public LayerNode Clone(LayerNode? newParent)
+    {
+        var copy = new LayerNode(Name + " copy", Role, ThumbColor, newParent)
+        {
+            IsVisible = IsVisible,
+            IsLocked = IsLocked,
+            BlendMode = BlendMode,
+            Opacity = Opacity,
+        };
+        foreach (var c in Children)
+        {
+            var cc = c.Clone(copy);
+            cc.Name = c.Name;
+            copy.Children.Add(cc);
+        }
+        return copy;
+    }
+}
