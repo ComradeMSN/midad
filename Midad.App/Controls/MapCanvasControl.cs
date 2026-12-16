@@ -42,6 +42,9 @@ public class MapCanvasControl : Control
     /// <summary>Raised with the map pixel under the cursor, or null when the cursor is off the map.</summary>
     public event Action<PixelPoint?>? CursorMoved;
 
+    /// <summary>Alt was used with the mouse (Alt+Wheel); the window then stops Alt from opening the menu.</summary>
+    public event Action? AltUsedWithMouse;
+
     /// <summary>Set by the window while the Space key is held (Space + LeftDrag pans).</summary>
     public bool SpaceHeld
     {
@@ -58,13 +61,16 @@ public class MapCanvasControl : Control
     private Point? _cursorDoc;        // cursor in map coordinates (for the brush outline)
     private int _antPhase;            // marching ants animation step
     private readonly SelectionTint _tint = new(); // blue fill inside the selection (render thread only)
+    private const int AntAnimationLimit = 250_000;
+    private int _antPointsDrawn;              // written by the render thread after each frame
     private readonly DispatcherTimer _antTimer;
 
     public MapCanvasControl()
     {
         _antTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(110), DispatcherPriority.Render, (_, _) =>
         {
-            if (ToolHost is { } h && (h.SelectionOutline != null || h.Overlay?.Lasso != null))
+            // Very complex outlines (noisy, textured maps) stay still instead of redrawing 9 times a second.
+            if (ToolHost is { } h && ((h.SelectionOutline != null && Volatile.Read(ref _antPointsDrawn) < AntAnimationLimit) || h.Overlay?.Lasso != null))
             {
                 _antPhase = (_antPhase + 1) % 8;
                 InvalidateVisual();
@@ -170,7 +176,13 @@ public class MapCanvasControl : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            ToolHost?.AdjustMainSetting(Math.Sign(e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X));
+            AltUsedWithMouse?.Invoke();
+            InvalidateVisual();
+        }
+        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             var factor = e.Delta.Y > 0 ? 1.2 : e.Delta.Y < 0 ? 1 / 1.2 : 1;
             SetZoomAnchored(Zoom * factor, e.GetPosition(this));
@@ -299,11 +311,11 @@ public class MapCanvasControl : Control
         var outline = _panning || _spaceHeld ? null : ToolHost?.Outline;
         if (ToolHost is { } h) h.ViewScale = Scale;
         context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline,
-            ToolHost?.SelectionOutline, ToolHost?.Selection, _tint, ToolHost?.Overlay, _antPhase));
+            ToolHost?.SelectionOutline, ToolHost?.Selection, _tint, ToolHost?.Overlay, _antPhase, n => Volatile.Write(ref _antPointsDrawn, n)));
     }
 
     private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale, Point? cursor, CursorOutline? outline,
-        SKPath? selection, SelectionMask? selMask, SelectionTint tint, ToolOverlay? overlay, int antPhase)
+        SelectionOutlines? selection, SelectionMask? selMask, SelectionTint tint, ToolOverlay? overlay, int antPhase, Action<int> reportAnts)
         : ICustomDrawOperation
     {
         private static readonly SKBitmap AntBitmap = CreateAnts();
@@ -353,7 +365,7 @@ public class MapCanvasControl : Control
                 DrawDocument(canvas);
                 if (selMask != null) tint.Draw(canvas, selMask, offset, scale, bounds);
                 DrawToolOverlay(canvas);
-                DrawAnts(canvas, selection);
+                reportAnts(selection?.Draw(canvas, scale, (float)offset.X, (float)offset.Y, (float)bounds.Width, (float)bounds.Height, AntBitmap, antPhase) ?? 0);
                 DrawAnts(canvas, overlay?.Lasso);
                 DrawOutline(canvas);
             }

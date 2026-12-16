@@ -41,7 +41,7 @@
             <RadioButton Classes="seg" GroupName="lang" Content="AR" IsChecked="{Binding IsArabic}" />
           </StackPanel>
         </Border>
-        <Menu VerticalAlignment="Stretch">
+        <Menu Name="MainMenu" VerticalAlignment="Stretch">
           <MenuItem Header="_File">
             <MenuItem Header="New..." InputGesture="Ctrl+N" Command="{Binding NotYetCommand}" CommandParameter="New document" />
             <MenuItem Header="Open..." InputGesture="Ctrl+O" Click="Open_Click" />
@@ -113,91 +113,94 @@
 
         <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <StackPanel Classes="opt" IsVisible="{Binding ShowSize}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSize}" ToolTip.Tip="Width in map pixels. [ and ] or Alt+Wheel change it while you work.">
               <TextBlock Classes="lbl" Text="Size" />
               <c:NumericStepper Width="62" Minimum="1" Maximum="{Binding SizeMax}" Value="{Binding ActiveSize}" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowShape}">
-              <TextBlock Classes="lbl" Text="Shape" />
-              <ComboBox Classes="compact" Width="78" SelectedIndex="{Binding ShapeIndex}">
-                <ComboBoxItem Content="Circle" /><ComboBoxItem Content="Square" />
-              </ComboBox>
+              <Button Classes="flat" Command="{Binding ToggleShapeCommand}" ToolTip.Tip="Tip shape: round or square. Click to switch."><Path Classes="icon" Data="{Binding ShapeIcon}" /></Button>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowSelMode}">
               <TextBlock Classes="lbl" Text="Mode" />
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
-                <RadioButton Classes="seg" GroupName="selmode" Content="Replace" Padding="7,0" ToolTip.Tip="Replace the selection" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
-                <RadioButton Classes="seg" GroupName="selmode" Content="Add" Padding="7,0" ToolTip.Tip="Add to the selection (Ctrl+click)" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
-                <RadioButton Classes="seg" GroupName="selmode" Content="Subtract" Padding="7,0" ToolTip.Tip="Subtract from the selection (Alt+click)" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}" />
-                <RadioButton Classes="seg" GroupName="selmode" Content="Intersect" Padding="7,0" ToolTip.Tip="Keep only the overlap" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=3}" />
+                <RadioButton Classes="seg" GroupName="selmode" Padding="5,0" ToolTip.Tip="Replace: the new area becomes the selection. Alt+Wheel or [ ] cycles the modes." IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.SelA}" /><Path Classes="iconfill" Data="{x:Static m:Icons.SelReplaceFill}" /></Grid></RadioButton>
+                <RadioButton Classes="seg" GroupName="selmode" Padding="5,0" ToolTip.Tip="Add (union): the new area is added to the selection. Ctrl+click does this too." IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Grid Width="16" Height="16"><Path Classes="iconfill" Data="{x:Static m:Icons.SelUnionFill}" /></Grid></RadioButton>
+                <RadioButton Classes="seg" GroupName="selmode" Padding="5,0" ToolTip.Tip="Subtract: the new area is removed from the selection. Alt+click does this too." IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.SelB}" /><Path Classes="iconfill" Data="{x:Static m:Icons.SelSubtractFill}" /></Grid></RadioButton>
+                <RadioButton Classes="seg" GroupName="selmode" Padding="5,0" ToolTip.Tip="Intersect: keep only where the new area and the selection overlap." IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=3}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.SelAB}" /><Path Classes="iconfill" Data="{x:Static m:Icons.SelIntersectFill}" /></Grid></RadioButton>
               </StackPanel>
               </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLassoType}">
-              <TextBlock Classes="lbl" Text="Type" />
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
-                <RadioButton Classes="seg" GroupName="lassotype" Content="Freehand" Padding="7,0" IsChecked="{Binding LassoTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
-                <RadioButton Classes="seg" GroupName="lassotype" Content="Polygon" Padding="7,0" IsChecked="{Binding LassoTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+                <RadioButton Classes="seg" GroupName="lassotype" Padding="5,0" ToolTip.Tip="Freehand: drag to draw the outline." IsChecked="{Binding LassoTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Path Classes="icon" Data="{x:Static m:Icons.LassoFree}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="lassotype" Padding="5,0" ToolTip.Tip="Polygon: click to add corners. Right-click, Enter or clicking the first corner closes it." IsChecked="{Binding LassoTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LassoPoly}" /></RadioButton>
               </StackPanel>
               </Border>
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowOpacity}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowOpacity}" ToolTip.Tip="How strongly the colour covers what is underneath. 100% = fully covers.">
               <TextBlock Classes="lbl" Text="Opacity" />
               <c:PercentBar Value="{Binding ToolOpacity}" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowTolerance}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowTolerance}" ToolTip.Tip="How different a colour may be and still count as the same. 0% = only the exact colour. Works like Paint.NET. Alt+Wheel or [ ] change it.">
               <TextBlock Classes="lbl" Text="Tolerance" />
               <c:PercentBar Value="{Binding Tolerance}" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowContiguous}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowContiguous}" ToolTip.Tip="On: only the connected area you click. Off: every matching pixel on the whole map (Shift+click does this for one click).">
               <CheckBox Classes="compact" Content="Contiguous" IsChecked="{Binding Contiguous}" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowGapJump}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowGapJump}" ToolTip.Tip="Lets the fill or selection hop over thin lines up to this many pixels wide, to reach small islands. Thicker borders still stop it. 0 = never jump.">
               <TextBlock Classes="lbl" Text="Gap Jump" />
               <c:NumericStepper Width="54" Minimum="0" Maximum="20" Value="{Binding GapJump}" />
               <TextBlock Classes="lbl" Text="px" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowHardEdge}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowHardEdge}" ToolTip.Tip="On: crisp pixels with no soft edge (best for borders). Off: a 1px soft edge.">
               <CheckBox Classes="compact" Content="Hard Edge" IsChecked="{Binding HardEdge}" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowBorderLock}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowBorderLock}" ToolTip.Tip="Protects pure black (#000000) and pure red (#FF0000) border pixels from being painted or filled over.">
               <CheckBox Classes="compact" Content="Border-Lock" IsChecked="{Binding BorderLock}" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowPattern}">
               <TextBlock Classes="lbl" Text="Fill" />
-              <ComboBox Classes="compact" Width="80" SelectedIndex="{Binding PatternIndex}">
-                <ComboBoxItem Content="Solid" /><ComboBoxItem Content="Stripes" />
-              </ComboBox>
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Solid colour." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Grid Width="16" Height="16"><Path Classes="iconfill" Data="{x:Static m:Icons.FillSolid}" /></Grid></RadioButton>
+                <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Occupation stripes (arrives in Phase 2; solid for now)." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.FillStripes}" /></RadioButton>
+              </StackPanel>
+              </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowSample}">
               <TextBlock Classes="lbl" Text="Sample" />
-              <ComboBox Classes="compact" Width="104" SelectedIndex="{Binding SampleIndex}">
-                <ComboBoxItem Content="Active Layer" /><ComboBoxItem Content="Merged" />
-              </ComboBox>
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="sample" Padding="5,0" ToolTip.Tip="Layer: read only the active layer's pixels. Alt+Wheel or [ ] switch." IsChecked="{Binding SampleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><TextBlock Text="Layer" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="sample" Padding="5,0" ToolTip.Tip="Merged: read the colour you see on screen." IsChecked="{Binding SampleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><TextBlock Text="Merged" /></RadioButton>
+              </StackPanel>
+              </Border>
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowSwitchBack}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSwitchBack}" ToolTip.Tip="After picking a colour, go back to the tool you were using.">
               <CheckBox Classes="compact" Content="Switch Back After Pick" IsChecked="{Binding SwitchBack}" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLineType}">
-              <TextBlock Classes="lbl" Text="Joints" />
-              <c:NumericStepper Width="48" Minimum="0" Maximum="12" Value="{Binding LineJoints}" ToolTip.Tip="Extra bend points between the two ends" />
-              <TextBlock Classes="lbl" Text="Bends" Margin="6,0,4,0" />
+              <TextBlock Classes="lbl" Text="Joints" ToolTip.Tip="Extra bend points between the two ends of a line." />
+              <c:NumericStepper Width="48" Minimum="0" Maximum="12" Value="{Binding LineJoints}" ToolTip.Tip="Extra bend points between the two ends of a line." />
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
-                <RadioButton Classes="seg" GroupName="linebend" Content="Curvy" Padding="7,0" ToolTip.Tip="Smooth curve through the joints" IsChecked="{Binding LineTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
-                <RadioButton Classes="seg" GroupName="linebend" Content="Sharp" Padding="7,0" ToolTip.Tip="Straight segments with sharp corners at the joints" IsChecked="{Binding LineTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+                <RadioButton Classes="seg" GroupName="linebend" Padding="5,0" ToolTip.Tip="Curvy: a smooth curve through the joints." IsChecked="{Binding LineTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Path Classes="icon" Data="{x:Static m:Icons.BendCurvy}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="linebend" Padding="5,0" ToolTip.Tip="Sharp: straight pieces with sharp corners at the joints." IsChecked="{Binding LineTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.BendSharp}" /></RadioButton>
               </StackPanel>
               </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLineStyle}">
-              <TextBlock Classes="lbl" Text="Style" />
-              <ComboBox Classes="compact" Width="130" SelectedIndex="{Binding LineStyleIndex}">
-                <ComboBoxItem Content="Solid" /><ComboBoxItem Content="Multi-Color Dashed" />
-              </ComboBox>
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Solid line." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Path Classes="icon" Data="{x:Static m:Icons.LineSolid}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (arrives in Phase 2; solid for now)." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
+              </StackPanel>
+              </Border>
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowSampling}">
+            <StackPanel Classes="opt" IsVisible="{Binding ShowSampling}" ToolTip.Tip="How moved or scaled pixels are resampled (Move tool, later step).">
               <TextBlock Classes="lbl" Text="Sampling" />
               <ComboBox Classes="compact" Width="150" SelectedIndex="{Binding SamplingIndex}">
                 <ComboBoxItem Content="Crisp Nearest-Neighbor" /><ComboBoxItem Content="Smooth Bilinear" />

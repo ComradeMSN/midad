@@ -41,7 +41,7 @@ public interface ICanvasToolHost
     Models.ToolKind ActiveTool { get; }
 
     /// <summary>Selection outline in map coordinates, drawn as marching ants. Null when nothing is selected.</summary>
-    SKPath? SelectionOutline { get; }
+    SelectionOutlines? SelectionOutline { get; }
 
     /// <summary>The selected pixels, tinted blue on screen. Never changed in place once set.</summary>
     SelectionMask? Selection { get; }
@@ -50,6 +50,9 @@ public interface ICanvasToolHost
 
     /// <summary>Screen pixels per map pixel, set by the canvas (used for handle hit-testing).</summary>
     double ViewScale { get; set; }
+
+    /// <summary>Alt+Wheel over the map: change the tool's main setting (size, mode, tolerance).</summary>
+    void AdjustMainSetting(int direction);
 
     void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers);
     void PointerDrag(double x, double y);

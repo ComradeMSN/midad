@@ -87,18 +87,22 @@ public sealed class SelectionTint
         if (Array.TrueForAll(bits, w => w == ulong.MaxValue)) return null;
         var n = T / f;
         var count = new int[n * n];
+        var groupMask = f == 64 ? ulong.MaxValue : (1UL << f) - 1;
         for (var y = 0; y < T; y++)
         {
             var row = (y / f) * n;
             for (var k = 0; k < Words; k++)
             {
                 var w = bits[y * Words + k];
-                while (w != 0)
+                if (w == 0) continue;
+                if (f == 1)
                 {
-                    var b = BitOperations.TrailingZeroCount(w);
-                    w &= w - 1;
-                    count[row + (k * 64 + b) / f]++;
+                    for (var b = 0; b < 64; b++) count[row + k * 64 + b] = (int)((w >> b) & 1);
+                    continue;
                 }
+                // Popcount f bits at a time instead of visiting every selected pixel.
+                for (var g = 0; g < 64 / f; g++)
+                    count[row + k * 64 / f + g] += BitOperations.PopCount((w >> (g * f)) & groupMask);
             }
         }
         var bytes = new byte[n * n];

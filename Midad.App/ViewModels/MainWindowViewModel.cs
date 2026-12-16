@@ -290,7 +290,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public event Action? FitRequested;
     public event Action? ActualSizeRequested;
     public string DocSizeText => $"{DocWidth} x {DocHeight}";
-    public string DocTitle => FilePath == null ? "Untitled.midad" : Path.GetFileName(FilePath);
+    public string DocTitle => FilePath != null ? Path.GetFileName(FilePath) : _importedName != null ? _importedName + ".midad" : "Untitled.midad";
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ZoomText))] private double _zoom = 100;
     public string ZoomText => Zoom < 10 ? $"{Zoom:0.#}%" : $"{Zoom:0}%";

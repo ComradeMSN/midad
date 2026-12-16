@@ -20,7 +20,7 @@ public partial class MainWindowViewModel
     private bool _lineSecondary;
 
     public ToolKind ActiveTool => SelectedTool.Kind;
-    public SKPath? SelectionOutline { get; private set; }
+    public SelectionOutlines? SelectionOutline { get; private set; }
     public SelectionMask? Selection => _selection;
     public ToolOverlay? Overlay { get; private set; }
     public double ViewScale { get; set; } = 1;
@@ -43,10 +43,14 @@ public partial class MainWindowViewModel
     private void ApplySelection(SelectionMask? mask)
     {
         _selection = mask is { IsEmpty: false } ? mask : null;
-        SelectionOutline = _selection?.BuildOutline();
+        SelectionOutline = _selection == null ? null : OutlinesFor(_selection);
         OnPropertyChanged(nameof(HasSelection));
         CanvasInvalidated?.Invoke();
     }
+
+    // Outlines are kept with their mask, so undo / redo of a big selection is instant.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SelectionMask, SelectionOutlines> OutlineCache = new();
+    private static SelectionOutlines OutlinesFor(SelectionMask m) => OutlineCache.GetValue(m, k => new SelectionOutlines(k));
 
     /// <summary>Ctrl adds and Alt subtracts, otherwise the Mode box decides (Paint.NET behaviour).</summary>
     private SelectionMode ModeFor(KeyModifiers m) =>
@@ -92,31 +96,67 @@ public partial class MainWindowViewModel
 
     // ---------------- Magic Wand ----------------
 
-    private void WandClick(double x, double y, KeyModifiers mods)
+    // Wand and bucket run off the UI thread (a country-sized region on a 16K map takes a moment),
+    // with the app marked busy so nothing paints the layer meanwhile.
+
+    private async void WandClick(double x, double y, KeyModifiers mods)
     {
         var global = mods.HasFlag(KeyModifiers.Shift) || !Contiguous;
-        var sw = Stopwatch.StartNew();
-        var found = FloodFill.Find(Document.Layer, (int)Math.Floor(x), (int)Math.Floor(y), Tolerance, !global, (int)GapJump, lockBorders: false);
         var mode = ModeFor(mods);
-        SetSelection(SelectionMask.Combine(_selection, found, mode),
-            $"Magic Wand ({(global ? "global" : "contiguous")}, {mode}): {found.CountPixels():N0} pixels in {sw.ElapsedMilliseconds} ms", "Magic Wand");
+        var current = _selection;
+        var layer = Document.Layer;
+        int px = (int)Math.Floor(x), py = (int)Math.Floor(y);
+        double tol = Tolerance; var gap = (int)GapJump;
+        IsBusy = true;
+        StatusMessage = "Selecting...";
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            var (combined, count) = await Task.Run(() =>
+            {
+                var found = FloodFill.Find(layer, px, py, tol, !global, gap, lockBorders: false);
+                var c = SelectionMask.Combine(current, found, mode);
+                if (!c.IsEmpty) OutlinesFor(c);
+                return (c, found.CountPixels());
+            });
+            if (layer != Document.Layer) return; // another map was opened meanwhile
+            SetSelection(combined, $"Magic Wand ({(global ? "global" : "contiguous")}, {mode}): {count:N0} pixels in {sw.ElapsedMilliseconds} ms", "Magic Wand");
+        }
+        catch (Exception ex) { StatusMessage = $"Magic Wand failed: {ex.Message}"; }
+        finally { IsBusy = false; }
     }
 
     // ---------------- Paint Bucket ----------------
 
-    private void BucketClick(double x, double y, bool secondary, KeyModifiers mods)
+    private async void BucketClick(double x, double y, bool secondary, KeyModifiers mods)
     {
         if (LayerLocked()) return;
         var global = mods.HasFlag(KeyModifiers.Shift) || !Contiguous;
-        var color = secondary ? SecondaryColor : PrimaryColor;
-        var sw = Stopwatch.StartNew();
-        var region = FloodFill.Find(Document.Layer, (int)Math.Floor(x), (int)Math.Floor(y), Tolerance, !global, (int)GapJump, BorderLock);
-        if (_selection != null) region = SelectionMask.Combine(_selection, region, SelectionMode.Intersect);
-        if (region.IsEmpty) { StatusMessage = "Nothing to fill there"; return; }
-        var session = new TileEditSession(Document.Layer);
-        PaintEngine.FillMask(Document.Layer, region, ToSk(color), ToolOpacity / 100.0, erase: false, session);
-        PushEdit(session, global ? "Global Fill" : "Fill");
-        StatusMessage += $" in {sw.ElapsedMilliseconds} ms" + (PatternIndex == 1 ? ". Stripes arrive in Phase 2, filled solid for now" : "");
+        var color = ToSk(secondary ? SecondaryColor : PrimaryColor);
+        var layer = Document.Layer;
+        var clip = _selection;
+        int px = (int)Math.Floor(x), py = (int)Math.Floor(y);
+        double tol = Tolerance, opacity = ToolOpacity / 100.0; var gap = (int)GapJump; var lockB = BorderLock;
+        IsBusy = true;
+        StatusMessage = "Filling...";
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            var session = await Task.Run(() =>
+            {
+                var region = FloodFill.Find(layer, px, py, tol, !global, gap, lockB);
+                if (clip != null) region = SelectionMask.Combine(clip, region, SelectionMode.Intersect);
+                if (region.IsEmpty) return null;
+                var sess = new TileEditSession(layer);
+                PaintEngine.FillMask(layer, region, color, opacity, erase: false, sess);
+                return sess;
+            });
+            if (session == null) { StatusMessage = "Nothing to fill there"; return; }
+            PushEdit(session, global ? "Global Fill" : "Fill");
+            StatusMessage += $" in {sw.ElapsedMilliseconds} ms" + (PatternIndex == 1 ? ". Stripes arrive in Phase 2, filled solid for now" : "");
+        }
+        catch (Exception ex) { StatusMessage = $"Fill failed: {ex.Message}"; }
+        finally { IsBusy = false; }
     }
 
     // ---------------- Lasso ----------------

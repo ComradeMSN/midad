@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
         Loaded += (_, _) => ReassertSelection();
         MapCanvas.CursorMoved += p => Vm?.UpdateCursor(p?.X, p?.Y);
+        MapCanvas.AltUsedWithMouse += () => _altUsedWithMouse = true;
         DataContextChanged += (_, _) =>
         {
             if (Vm is not { } vm) return;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (Vm is not { } vm) return;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt)) _altUsedWithMouse = true;
         switch (e.GetCurrentPoint(this).Properties.PointerUpdateKind)
         {
             case PointerUpdateKind.XButton1Pressed: vm.UndoCommand.Execute(null); e.Handled = true; break;
@@ -38,9 +40,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _altUsedWithMouse;
+
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Space) MapCanvas.SpaceHeld = false;
+        // Alt+Wheel / Alt+click are tool shortcuts: releasing Alt afterwards must not open the menu bar.
+        if (e.Key is Key.LeftAlt or Key.RightAlt && _altUsedWithMouse)
+        {
+            _altUsedWithMouse = false;
+            e.Handled = true;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { MainMenu.Close(); MapCanvas.Focus(); });
+        }
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
@@ -86,7 +97,7 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Space: MapCanvas.SpaceHeld = true; break;
-            case Key.Enter: vm.CommitPending(); break;
+            case Key.Enter: vm.EnterPressed(); break;
             case Key.Escape: vm.CancelPending(); break;
             case Key.Delete or Key.Back: vm.EraseSelectionCommand.Execute(null); break;
             case Key.B: vm.SelectToolByKey("B"); break;
@@ -100,8 +111,8 @@ public partial class MainWindow : Window
             case Key.T: vm.SelectToolByKey("T"); break;
             case Key.G: vm.SelectToolByKey("G"); break;
             case Key.X: vm.SwapColorsCommand.Execute(null); break;
-            case Key.OemOpenBrackets: vm.NudgeSize(-1); break;
-            case Key.OemCloseBrackets: vm.NudgeSize(1); break;
+            case Key.OemOpenBrackets: vm.AdjustMainSetting(-1); break;
+            case Key.OemCloseBrackets: vm.AdjustMainSetting(1); break;
             default: return;
         }
         e.Handled = true;
@@ -124,7 +135,15 @@ public partial class MainWindow : Window
         {
             Title = "Open a map",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Maps and images") { Patterns = ["*.midad", "*.png"] }, MidadType, PngType],
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Maps and images") { Patterns = ["*.midad", "*.pdn", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"] },
+                MidadType,
+                new FilePickerFileType("Paint.NET image") { Patterns = ["*.pdn"] },
+                PngType,
+                new FilePickerFileType("JPEG image") { Patterns = ["*.jpg", "*.jpeg"] },
+                new FilePickerFileType("Other images (WebP, BMP)") { Patterns = ["*.webp", "*.bmp"] },
+            ],
         });
         if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) await vm.OpenAsync(path);
     }

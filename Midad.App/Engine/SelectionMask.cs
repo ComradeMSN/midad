@@ -174,16 +174,85 @@ public sealed class SelectionMask
         return m;
     }
 
+    // ---------------- Word access (used by the flood fill) ----------------
+
+    /// <summary>The 64 bits covering x = wx*64 .. wx*64+63 on row y (0 outside the map or for an empty tile).</summary>
+    public ulong Word(int wx, int y)
+    {
+        if (wx < 0 || (uint)y >= (uint)Height || wx * 64 >= Width) return 0;
+        var t = Tile(wx >> 3, y >> 9, false);
+        return t == null ? 0 : t[(y & (T - 1)) * WordsPerRow + (wx & 7)];
+    }
+
+    /// <summary>Puts a whole tile of bits in place (the array is kept, not copied).</summary>
+    public void PutTile(int tx, int ty, ulong[] bits)
+    {
+        _tiles[(tx, ty)] = bits;
+        _lastKey = (-1, -1);
+        _lastTile = null;
+    }
+
     /// <summary>
-    /// Outline of the selection in map coordinates: one segment per boundary between a selected
-    /// and an unselected pixel (horizontal runs merged). Computed with 64-bit word operations so
-    /// large flat selections are fast.
+    /// A smaller mask, 1/f the size (f = 4, 16 or 64): a cell is selected when at least half its
+    /// pixels are. Used to draw the marching ants cheaply when zoomed far out.
     /// </summary>
+    public SelectionMask Downsample(int f)
+    {
+        var m = new SelectionMask((Width + f - 1) / f, (Height + f - 1) / f);
+        var n = T / f;                      // cells per tile side
+        var groupMask = f == 64 ? ulong.MaxValue : (1UL << f) - 1;
+        var half = f * f / 2;
+        var counts = new int[n * n];
+        foreach (var ((tx, ty), bits) in _tiles)
+        {
+            Array.Clear(counts);
+            for (var r = 0; r < T; r++)
+            {
+                var row = (r / f) * n;
+                for (var k = 0; k < WordsPerRow; k++)
+                {
+                    var w = bits[r * WordsPerRow + k];
+                    if (w == 0) continue;
+                    for (var g = 0; g < 64 / f; g++)
+                        counts[row + (k * 64) / f + g] += BitOperations.PopCount((w >> (g * f)) & groupMask);
+                }
+            }
+            int cx0 = tx * n, cy0 = ty * n;
+            for (var cy = 0; cy < n; cy++)
+            {
+                var runStart = -1;
+                for (var cx = 0; cx <= n; cx++)
+                {
+                    var on = cx < n && counts[cy * n + cx] >= half && counts[cy * n + cx] > 0;
+                    if (on && runStart < 0) runStart = cx;
+                    else if (!on && runStart >= 0) { m.SetSpan(cx0 + runStart, cx0 + cx - 1, cy0 + cy); runStart = -1; }
+                }
+            }
+        }
+        return m;
+    }
+
+    /// <summary>Outline of the whole selection as one path (map coordinates).</summary>
     public SKPath BuildOutline()
     {
         var path = new SKPath();
-        var zero = new ulong[WordsPerRow];
-        foreach (var ((tx, ty), bits) in _tiles)
+        foreach (var key in _tiles.Keys)
+        {
+            using var t = BuildTileOutline(key.tx, key.ty);
+            path.AddPath(t);
+        }
+        return path;
+    }
+
+    /// <summary>
+    /// Outline segments that belong to one tile: one segment per boundary between a selected
+    /// and an unselected pixel (horizontal runs merged). Computed with 64-bit word operations so
+    /// large flat selections are fast.
+    /// </summary>
+    public SKPath BuildTileOutline(int tx, int ty)
+    {
+        var path = new SKPath();
+        var bits = _tiles[(tx, ty)];
         {
             var above = _tiles.GetValueOrDefault((tx, ty - 1));
             var below = _tiles.GetValueOrDefault((tx, ty + 1));

@@ -21,14 +21,29 @@ public partial class MainWindowViewModel
         var name = Path.GetFileName(path);
         try
         {
-            var isPng = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            var ext = Path.GetExtension(path).ToLowerInvariant();
             var progress = ProgressFor($"Opening {name}");
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var doc = await Task.Run(() => isPng ? DocumentIO.ImportPng(path, progress) : DocumentIO.LoadMidad(path, progress));
+            string extra = "";
+            CanvasDocument doc;
+            if (ext == ".midad")
+                doc = await Task.Run(() => DocumentIO.LoadMidad(path, progress));
+            else if (ext == ".pdn")
+            {
+                var r = await Task.Run(() => PdnImport.Import(path, progress));
+                doc = r.Document;
+                extra = $", {r.VisibleLayers} of {r.Layers} Paint.NET layers flattened (real layers arrive in Phase 2)"
+                    + (r.Notes.Count > 0 ? $"; {r.Notes.Count} layer(s) use a blend mode drawn as Normal" : "");
+            }
+            else
+                doc = await Task.Run(() => DocumentIO.ImportImage(path, progress));
             ReplaceDocument(doc);
-            // A PNG becomes a new unsaved map; Save asks where to put the .midad.
-            FilePath = isPng ? null : path;
-            StatusMessage = $"Opened {name}: {doc.Width} x {doc.Height}, {doc.Layer.TileCount} tiles in {sw.Elapsed.TotalSeconds:0.0} s";
+            // An image becomes a new unsaved map; Save asks where to put the .midad.
+            FilePath = ext == ".midad" ? path : null;
+            _importedName = ext == ".midad" ? null : Path.GetFileNameWithoutExtension(path);
+            OnPropertyChanged(nameof(DocTitle));
+            OnPropertyChanged(nameof(SuggestedName));
+            StatusMessage = $"Opened {name}: {doc.Width} x {doc.Height}{extra} in {sw.Elapsed.TotalSeconds:0.0} s";
         }
         catch (Exception ex)
         {
@@ -78,8 +93,10 @@ public partial class MainWindowViewModel
         finally { IsBusy = false; }
     }
 
+    private string? _importedName;
+
     /// <summary>Default name for Save As / Export, from the current file name.</summary>
-    public string SuggestedName => Path.GetFileNameWithoutExtension(DocTitle);
+    public string SuggestedName => _importedName ?? Path.GetFileNameWithoutExtension(DocTitle);
 
     private void ReplaceDocument(CanvasDocument doc)
     {

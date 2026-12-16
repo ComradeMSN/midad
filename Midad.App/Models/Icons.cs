@@ -58,4 +58,23 @@ public static class Icons
     public static Geometry Close { get; } = P("M4,4 L12,12 M12,4 L4,12");
     public static Geometry TriUp { get; } = P("M0,4 L4,0 L8,4 Z");
     public static Geometry TriDown { get; } = P("M0,0 L8,0 L4,4 Z");
+
+    // Option buttons (Paint.NET-style). *Fill geometries are filled, the rest are stroked.
+    public static Geometry ShapeCircle { get; } = P("M8,2.5 A5.5,5.5 0 1,1 8,13.5 A5.5,5.5 0 1,1 8,2.5 Z");
+    public static Geometry ShapeSquare { get; } = P("M2.5,2.5 H13.5 V13.5 H2.5 Z");
+    public static Geometry SelA { get; } = P("M2.5,2.5 H10.5 V10.5 H2.5 Z");
+    public static Geometry SelB { get; } = P("M5.5,5.5 H13.5 V13.5 H5.5 Z");
+    public static Geometry SelAB { get; } = P("M2.5,2.5 H10.5 V10.5 H2.5 Z M5.5,5.5 H13.5 V13.5 H5.5 Z");
+    public static Geometry SelReplaceFill { get; } = P("M5,5 H14 V14 H5 Z");
+    public static Geometry SelUnionFill { get; } = P("M2,2 H11 V5 H14 V14 H5 V11 H2 Z");
+    public static Geometry SelSubtractFill { get; } = P("M2,2 H11 V5 H5 V11 H2 Z");
+    public static Geometry SelIntersectFill { get; } = P("M5,5 H11 V11 H5 Z");
+    public static Geometry LassoFree { get; } = P("M4,10.5 C1.5,7 3.5,2.5 8.5,2.5 C13,2.5 14.5,6 13,8.5 C11.5,11 8,11 7,10 C6,9 7.5,8 8.5,9 C9.5,10 9,13 7,13.5");
+    public static Geometry LassoPoly { get; } = P("M2.5,11.5 L5,3 L13,5 L11,13 Z");
+    public static Geometry BendCurvy { get; } = P("M2,12 C4,2 8,2 8,8 C8,14 12,14 14,4");
+    public static Geometry BendSharp { get; } = P("M2,12 L5.5,4 L10,12 L14,4");
+    public static Geometry FillSolid { get; } = P("M2,2 H14 V14 H2 Z");
+    public static Geometry FillStripes { get; } = P("M2.5,2.5 H13.5 V13.5 H2.5 Z M2.5,8 L8,2.5 M2.5,13.5 L13.5,2.5 M8,13.5 L13.5,8");
+    public static Geometry LineSolid { get; } = P("M2,8 H14");
+    public static Geometry LineDashed { get; } = P("M2,8 H5 M7,8 H9 M11,8 H14");
 }

@@ -42,6 +42,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (newValue.Kind == ToolKind.Picker && oldValue != null && oldValue.Kind != ToolKind.Picker)
             _toolBeforePicker = oldValue;
         if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
+        RememberPreviousTool(oldValue);
     }
 
     private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);

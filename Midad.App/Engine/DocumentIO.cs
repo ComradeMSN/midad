@@ -18,9 +18,11 @@ public static class DocumentIO
     private const int T = TileBuffer.TileSize;
     public const int MaxSide = 24000;
 
-    // ---------------- PNG import ----------------
+    // ---------------- Image import (PNG, JPG, WebP, BMP, GIF) ----------------
 
-    public static CanvasDocument ImportPng(string path, IProgress<double>? progress = null)
+    public static CanvasDocument ImportPng(string path, IProgress<double>? progress = null) => ImportImage(path, progress);
+
+    public static CanvasDocument ImportImage(string path, IProgress<double>? progress = null)
     {
         using var stream = File.OpenRead(path);
         using var codec = SKCodec.Create(stream) ?? throw new InvalidDataException("This file is not an image Midad can read.");
@@ -49,7 +51,7 @@ public static class DocumentIO
         }
         else
         {
-            // Interlaced PNGs cannot be read row by row: decode whole (still sliced, empty tiles dropped).
+            // Interlaced PNGs (and some other formats) cannot be read row by row: decode whole (still sliced, empty tiles dropped).
             stream.Position = 0;
             using var bmp = SKBitmap.Decode(stream, full) ?? throw new InvalidDataException("The image could not be decoded.");
             var all = bmp.GetPixelSpan();
