@@ -2,7 +2,9 @@ using SkiaSharp;
 
 namespace Midad.Engine;
 
-public sealed record StrokeSettings(int Size, bool Square, double Opacity, bool HardEdge, bool BorderLock, SKColor Color, bool Erase);
+/// <summary>Clip, when set, limits painting to the current selection (as in Paint.NET).</summary>
+public sealed record StrokeSettings(int Size, bool Square, double Opacity, bool HardEdge, bool BorderLock, SKColor Color, bool Erase,
+    SelectionMask? Clip = null);
 
 /// <summary>
 /// One brush or eraser stroke. Every pixel's result is computed from its ORIGINAL value
@@ -91,6 +93,7 @@ public sealed class Stroke
                         var c = Coverage(dxc, dyc, r);
                         var ci = ly * T + lx;
                         if (c <= cov[ci]) continue;
+                        if (_s.Clip != null && !_s.Clip.Get(tx * T + lx, ty * T + ly)) continue;
 
                         var o = ly * rowBytes + lx * 4;
                         byte ob = 0, og = 0, or = 0, oa = 0;
@@ -138,6 +141,74 @@ public sealed class Stroke
 
 public static class PaintEngine
 {
+    /// <summary>
+    /// Paints (or erases) every pixel of <paramref name="mask"/> with a hard edge, blending from each
+    /// pixel's original value. Used by the Paint Bucket and by Delete on a selection.
+    /// </summary>
+    public static void FillMask(TileBuffer layer, SelectionMask mask, SKColor color, double opacity, bool erase, TileEditSession session)
+    {
+        const int T = TileBuffer.TileSize;
+        var sa = erase ? opacity : color.Alpha / 255.0 * opacity;
+        foreach (var (tx, ty) in mask.TileKeys.ToList())
+        {
+            var bits = mask.TileBits(tx, ty)!;
+            if (erase && !layer.HasTile(tx, ty)) continue;
+            session.Touch(tx, ty);
+            var tile = layer.GetTile(tx, ty, true)!;
+            lock (layer.SyncRoot)
+            {
+                var span = tile.GetPixelSpan();
+                for (var ly = 0; ly < T; ly++)
+                for (var k = 0; k < T / 64; k++)
+                {
+                    var w = bits[ly * (T / 64) + k];
+                    while (w != 0)
+                    {
+                        var b = System.Numerics.BitOperations.TrailingZeroCount(w);
+                        w &= w - 1;
+                        var o = (ly * T + k * 64 + b) * 4;
+                        if (erase)
+                        {
+                            var keep = 1 - sa;
+                            for (var c = 0; c < 4; c++) span[o + c] = (byte)Math.Round(span[o + c] * keep);
+                        }
+                        else
+                        {
+                            span[o] = (byte)Math.Round(color.Blue * sa + span[o] * (1 - sa));
+                            span[o + 1] = (byte)Math.Round(color.Green * sa + span[o + 1] * (1 - sa));
+                            span[o + 2] = (byte)Math.Round(color.Red * sa + span[o + 2] * (1 - sa));
+                            span[o + 3] = (byte)Math.Round(255 * sa + span[o + 3] * (1 - sa));
+                        }
+                    }
+                }
+            }
+            layer.MarkDirty(tx, ty);
+        }
+    }
+
+    /// <summary>Points along a cubic Bezier (or a straight line when given 2 points), about every half pixel.</summary>
+    public static List<SKPoint> CurvePoints(IReadOnlyList<SKPoint> p)
+    {
+        var list = new List<SKPoint>();
+        if (p.Count == 2)
+        {
+            list.Add(p[0]);
+            list.Add(p[1]);
+            return list;
+        }
+        var approxLen = SKPoint.Distance(p[0], p[1]) + SKPoint.Distance(p[1], p[2]) + SKPoint.Distance(p[2], p[3]);
+        var n = Math.Max(2, (int)Math.Ceiling(approxLen * 2));
+        for (var i = 0; i <= n; i++)
+        {
+            var t = (float)i / n;
+            var u = 1 - t;
+            list.Add(new SKPoint(
+                u * u * u * p[0].X + 3 * u * u * t * p[1].X + 3 * u * t * t * p[2].X + t * t * t * p[3].X,
+                u * u * u * p[0].Y + 3 * u * u * t * p[1].Y + 3 * u * t * t * p[2].Y + t * t * t * p[3].Y));
+        }
+        return list;
+    }
+
     /// <summary>Reads the straight (non-premultiplied) colour of one map pixel.</summary>
     public static SKColor Sample(TileBuffer layer, SKColor background, int x, int y, bool merged)
     {

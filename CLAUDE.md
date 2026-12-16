@@ -184,13 +184,13 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 
 ## 7. Current Repository State & Phased Roadmap
 
-### Existing Files in `Midad.App/` (Steps 1.1 to 1.4 built 2026-12-16)
+### Existing Files in `Midad.App/` (Steps 1.1 to 1.5 built 2026-12-16)
 - `Midad.App.csproj` (`.NET 11.0`, `Avalonia 12.2.0`, `Avalonia.Themes.Fluent2 12.2.0`, `CommunityToolkit.Mvvm 8.4.2`)
 - `App.axaml` / `App.axaml.cs` (Dark mode + `<Fluent2Theme />` + explicit `DataContext`)
-- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/ChannelSlider.cs`, `Controls/MapCanvasControl.cs`
-- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`, `Engine/UndoHistory.cs`, `Engine/PaintEngine.cs` (Stroke + Sample), `Engine/ICanvasToolHost.cs`
+- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/ChannelSlider.cs`, `Controls/MapCanvasControl.cs`, `Controls/ToolCursors.cs` (Paint.NET-style crosshair + tool icon cursors)
+- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`, `Engine/UndoHistory.cs`, `Engine/PaintEngine.cs` (Stroke, FillMask, CurvePoints, Sample), `Engine/ICanvasToolHost.cs` (tool host + ToolOverlay), `Engine/SelectionMask.cs` (bit-packed sparse selection + marching-ants outline), `Engine/FloodFill.cs` (Tolerance / Contiguous / Gap Jump / Border-Lock region finder)
 - `Models/Icons.cs`, `Models/ToolItem.cs`, `Models/SwatchItem.cs`, `Models/LayerNode.cs`
-- `ViewModels/MainWindowViewModel.cs`, `ViewModels/MainWindowViewModel.Painting.cs` (brush / eraser / picker / undo), `ViewModels/ViewModelBase.cs`
+- `ViewModels/MainWindowViewModel.cs`, `ViewModels/MainWindowViewModel.Painting.cs` (brush / eraser / picker / undo), `ViewModels/MainWindowViewModel.Selection.cs` (wand, lasso, bucket, line/curve, select all / deselect / erase selection), `ViewModels/ViewModelBase.cs`
 - `Views/MainWindow.axaml`, `Views/MainWindow.axaml.cs`
 
 ### Development Roadmap (Build Strictly One Milestone at a Time)
@@ -198,7 +198,7 @@ Triggered after Magic Wand selecting a territory and entering a state name:
   - [x] **Step 1.1:** Avalonia 12.2 Dark UI (`Tools` above `Colors`, Dynamic Tool Options, GIMP Layer Dock, `Fluent2Theme`, zero emojis, zero `--` in XML comments).
   - [x] **Step 1.2:** Sparse `512×512` `TileBuffer`, `MapCanvasControl` viewport zoom/pan, pixel grid (`>=400%`), Paint.NET shortcuts (`W`=Magic Wand, `S`=Lasso).
   - [x] **Step 1.3–1.4:** `UndoHistory` (`512×512` tile-diff Undo/Redo), Hard Brush (`B`), Eraser (`E`), Color Picker (`K` + `Ctrl+Click`), Border-Lock, brush cursor outline.
-  - [ ] **Step 1.5:** 4-Point Line/Bezier Curve (`L`), Magic Wand (`W`) & Lasso (`S`) with animated marching-ants Selection Mask, Border-Locked Bucket (`F`) with **`Gap Jump`** (`0–20px`, default `1px`) & `Shift+Click` Global replacement.
+  - [x] **Step 1.5:** 4-Point Line/Bezier Curve (`L`), Magic Wand (`W`) & Lasso (`S`) with animated marching-ants Selection Mask, Border-Locked Bucket (`F`) with **`Gap Jump`** (`0–20px`, default `1px`) & `Shift+Click` Global replacement.
   - [ ] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.
 - **Phase 2 — Dual Right Dock, 6-Stage Render Pipeline & Smart References:**
   Real per-layer `TileBuffer` backing, Era Soloing & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
@@ -218,3 +218,7 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 - Border-Lock protects opaque `#000000` and `#FF0000` pixels, except when the brush colour itself is a locked colour (then you are drawing borders).
 - `TileBuffer.GetImage` caches at most 256 tile snapshots; the far-zoom overview is updated per changed tile, never rebuilt whole while painting.
 - Engine logic is tested headlessly (a scratch console project referencing `Midad.App.csproj`), so tests never need to drive the user's mouse.
+- Tool cursors (per the user, like Paint.NET): every tool shows a crosshair with its own icon; Brush and Eraser show the size outline instead. `Switch Back After Pick` is ON by default.
+- Selection: Wand / Lasso use the Mode box, or `Ctrl+click` = Add, `Alt+click` = Subtract. Lasso Polygon: click to add points, right-click or click the first point to close, `Enter` closes, `Esc` cancels. `Ctrl+A` select all, `Ctrl+D` deselect, `Delete` erases inside the selection. Brush, eraser, line and bucket are clipped to the selection.
+- Line / Curve: drag to draw; the handles stay editable until `Enter`, a click away from the handles, or a tool switch commits it (`Esc` cancels).
+- `Run Midad.cmd` runs the Release build: fills are about 4x faster than Debug (a 16-million-pixel continent selects in about 0.5 s).

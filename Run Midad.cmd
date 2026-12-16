@@ -1,3 +1,3 @@
 @echo off
 cd /d "%~dp0Midad.App"
-dotnet run
+dotnet run -c Release

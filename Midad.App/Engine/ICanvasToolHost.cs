@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using SkiaSharp;
 
 namespace Midad.Engine;
 
@@ -6,16 +7,46 @@ namespace Midad.Engine;
 public readonly record struct CursorOutline(int Size, bool Square);
 
 /// <summary>
+/// Temporary drawing shown over the map while a tool is in use (never written to tiles).
+/// Immutable: the host builds a new one for every change, so the render thread can read it safely.
+/// </summary>
+public sealed class ToolOverlay
+{
+    /// <summary>Line / curve preview in map coordinates, stroked with StrokeWidth map pixels.</summary>
+    public SKPath? Stroke { get; init; }
+    public SKColor StrokeColor { get; init; }
+    public float StrokeWidth { get; init; }
+    public bool StrokeAntialias { get; init; }
+
+    /// <summary>Draggable handles (map coordinates).</summary>
+    public IReadOnlyList<SKPoint> Handles { get; init; } = [];
+
+    /// <summary>Lasso outline in progress (map coordinates), drawn as marching ants.</summary>
+    public SKPath? Lasso { get; init; }
+}
+
+/// <summary>
 /// What the map canvas talks to while a tool is used. The canvas converts screen positions to
-/// map pixel coordinates and forwards them; the host (the main view model) does the painting.
+/// map pixel coordinates and forwards them; the host (the main view model) does the work.
 /// </summary>
 public interface ICanvasToolHost
 {
     /// <summary>Raised when the canvas must redraw (pixels changed, undo, tool switched).</summary>
     event Action? CanvasInvalidated;
 
-    /// <summary>Outline to draw around the cursor, or null for a plain crosshair cursor.</summary>
+    /// <summary>Outline to draw around the cursor, or null to use the tool's own cursor.</summary>
     CursorOutline? Outline { get; }
+
+    /// <summary>The active tool, so the canvas can show its Paint.NET-style cursor.</summary>
+    Models.ToolKind ActiveTool { get; }
+
+    /// <summary>Selection outline in map coordinates, drawn as marching ants. Null when nothing is selected.</summary>
+    SKPath? SelectionOutline { get; }
+
+    ToolOverlay? Overlay { get; }
+
+    /// <summary>Screen pixels per map pixel, set by the canvas (used for handle hit-testing).</summary>
+    double ViewScale { get; set; }
 
     void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers);
     void PointerDrag(double x, double y);

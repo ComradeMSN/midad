@@ -56,7 +56,8 @@ public partial class MainWindow : Window
                 case Key.Z when shift: vm.RedoCommand.Execute(null); e.Handled = true; break;
                 case Key.Z: vm.UndoCommand.Execute(null); e.Handled = true; break;
                 case Key.Y: vm.RedoCommand.Execute(null); e.Handled = true; break;
-                case Key.D: vm.NotYetCommand.Execute("Deselect (Step 1.5)"); e.Handled = true; break;
+                case Key.D: vm.DeselectCommand.Execute(null); e.Handled = true; break;
+                case Key.A when FocusManager?.GetFocusedElement() is not TextBox: vm.SelectAllCommand.Execute(null); e.Handled = true; break;
             }
             return;
         }
@@ -68,6 +69,9 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Space: MapCanvas.SpaceHeld = true; break;
+            case Key.Enter: vm.CommitPending(); break;
+            case Key.Escape: vm.CancelPending(); break;
+            case Key.Delete or Key.Back: vm.EraseSelectionCommand.Execute(null); break;
             case Key.B: vm.SelectToolByKey("B"); break;
             case Key.E: vm.SelectToolByKey("E"); break;
             case Key.F: vm.SelectToolByKey("F"); break;

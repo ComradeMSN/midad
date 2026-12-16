@@ -124,7 +124,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private int _selModeIndex;
     [ObservableProperty] private int _lassoTypeIndex;
     [ObservableProperty] private int _sampleIndex;
-    [ObservableProperty] private bool _switchBack;
+    [ObservableProperty] private bool _switchBack = true;
     [ObservableProperty] private int _lineTypeIndex;
     [ObservableProperty] private int _lineStyleIndex;
     [ObservableProperty] private int _samplingIndex;

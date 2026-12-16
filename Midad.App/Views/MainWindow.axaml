@@ -56,7 +56,10 @@
             <MenuItem Header="Cut" InputGesture="Ctrl+X" Command="{Binding NotYetCommand}" CommandParameter="Cut" />
             <MenuItem Header="Copy" InputGesture="Ctrl+C" Command="{Binding NotYetCommand}" CommandParameter="Copy" />
             <MenuItem Header="Paste as Reference" InputGesture="Ctrl+V" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)" />
-            <MenuItem Header="Deselect" InputGesture="Ctrl+D" Command="{Binding NotYetCommand}" CommandParameter="Deselect (Step 1.5)" />
+            <Separator />
+            <MenuItem Header="Select All" InputGesture="Ctrl+A" Command="{Binding SelectAllCommand}" />
+            <MenuItem Header="Deselect" InputGesture="Ctrl+D" Command="{Binding DeselectCommand}" />
+            <MenuItem Header="Erase Selection" InputGesture="Delete" Command="{Binding EraseSelectionCommand}" />
           </MenuItem>
           <MenuItem Header="_View">
             <MenuItem Header="Zoom In" Command="{Binding ZoomInCommand}" />
@@ -99,7 +102,7 @@
           <Button Classes="flat" ToolTip.Tip="Cut (Ctrl+X)" Command="{Binding NotYetCommand}" CommandParameter="Cut"><Path Classes="icon" Data="{x:Static m:Icons.Cut}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Copy (Ctrl+C)" Command="{Binding NotYetCommand}" CommandParameter="Copy"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Paste (Ctrl+V)" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)"><Path Classes="icon" Data="{x:Static m:Icons.Paste}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Deselect (Ctrl+D)" Command="{Binding NotYetCommand}" CommandParameter="Deselect (Step 1.5)"><Path Classes="icon" Data="{x:Static m:Icons.Deselect}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Deselect (Ctrl+D)" Command="{Binding DeselectCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Deselect}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="6,0" />
           <Path Classes="icon" Data="{Binding SelectedTool.Icon}" Margin="2,0,4,0" />
           <TextBlock Text="{Binding SelectedTool.Name}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0" />

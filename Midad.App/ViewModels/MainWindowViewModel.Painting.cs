@@ -41,6 +41,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (newValue.Kind == ToolKind.Picker && oldValue != null && oldValue.Kind != ToolKind.Picker)
             _toolBeforePicker = oldValue;
+        if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
     }
 
     private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);
@@ -63,8 +64,17 @@ public partial class MainWindowViewModel : ICanvasToolHost
             case ToolKind.Picker:
                 Pick(x, y, rightButton, SwitchBack);
                 break;
-            case ToolKind.Bucket or ToolKind.Wand or ToolKind.Lasso or ToolKind.Line:
-                StatusMessage = $"{SelectedTool.Name} arrives in Step 1.5";
+            case ToolKind.Bucket:
+                BucketClick(x, y, rightButton, modifiers);
+                break;
+            case ToolKind.Wand:
+                if (!rightButton) WandClick(x, y, modifiers);
+                break;
+            case ToolKind.Lasso:
+                LassoDown(x, y, rightButton, modifiers);
+                break;
+            case ToolKind.Line:
+                LineDown(x, y, rightButton);
                 break;
             default:
                 StatusMessage = $"{SelectedTool.Name} arrives in a later phase";
@@ -74,6 +84,8 @@ public partial class MainWindowViewModel : ICanvasToolHost
 
     public void PointerDrag(double x, double y)
     {
+        if (SelectedTool.Kind == ToolKind.Lasso) { LassoDrag(x, y); return; }
+        if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
         if (_stroke == null) return;
         _stroke.LineTo(x, y);
         CanvasInvalidated?.Invoke();
@@ -81,6 +93,8 @@ public partial class MainWindowViewModel : ICanvasToolHost
 
     public void PointerUp()
     {
+        if (SelectedTool.Kind == ToolKind.Lasso && LassoTypeIndex == 0) { FinishLasso(); return; }
+        if (SelectedTool.Kind == ToolKind.Line) { LineUp(); return; }
         if (_session == null) return;
         var cmd = _session.Commit(_strokeName);
         if (cmd != null) Document.History.Push(cmd);
@@ -98,7 +112,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         }
         _strokeName = name;
         _session = new TileEditSession(Document.Layer);
-        var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase);
+        var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase, Clip);
         _stroke = new Stroke(Document.Layer, settings, _session, x, y);
         CanvasInvalidated?.Invoke();
     }

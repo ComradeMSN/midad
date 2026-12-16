@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using Avalonia.Threading;
 using Midad.Engine;
 using SkiaSharp;
 
@@ -55,6 +56,33 @@ public class MapCanvasControl : Control
     private bool _panning, _drawing;
     private Point _panStart, _panOffsetStart;
     private Point? _cursorDoc;        // cursor in map coordinates (for the brush outline)
+    private int _antPhase;            // marching ants animation step
+    private readonly DispatcherTimer _antTimer;
+
+    public MapCanvasControl()
+    {
+        _antTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(110), DispatcherPriority.Render, (_, _) =>
+        {
+            if (ToolHost is { } h && (h.SelectionOutline != null || h.Overlay?.Lasso != null))
+            {
+                _antPhase = (_antPhase + 1) % 8;
+                InvalidateVisual();
+            }
+        });
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _antTimer.Start();
+        UpdateCursor();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _antTimer.Stop();
+    }
 
     static MapCanvasControl()
     {
@@ -251,22 +279,43 @@ public class MapCanvasControl : Control
         if (ToolHost?.Outline != null) InvalidateVisual();
     }
 
-    private void UpdateCursor() =>
-        Cursor = new Cursor(_panning || _spaceHeld ? StandardCursorType.SizeAll
-            : ToolHost?.Outline != null ? StandardCursorType.None
-            : StandardCursorType.Cross);
+    private void UpdateCursor()
+    {
+        if (_panning || _spaceHeld) Cursor = new Cursor(StandardCursorType.SizeAll);
+        else if (ToolHost is not { } host) Cursor = new Cursor(StandardCursorType.Cross);
+        else if (host.Outline != null) Cursor = new Cursor(StandardCursorType.None); // brush outline is drawn instead
+        else
+        {
+            try { Cursor = ToolCursors.For(host.ActiveTool, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1); }
+            catch { Cursor = new Cursor(StandardCursorType.Cross); } // never let a cursor image break painting
+        }
+    }
 
     // ---------------- Rendering ----------------
 
     public override void Render(DrawingContext context)
     {
         var outline = _panning || _spaceHeld ? null : ToolHost?.Outline;
-        context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline));
+        if (ToolHost is { } h) h.ViewScale = Scale;
+        context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline,
+            ToolHost?.SelectionOutline, ToolHost?.Overlay, _antPhase));
     }
 
-    private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale, Point? cursor, CursorOutline? outline)
+    private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale, Point? cursor, CursorOutline? outline,
+        SKPath? selection, ToolOverlay? overlay, int antPhase)
         : ICustomDrawOperation
     {
+        private static readonly SKBitmap AntBitmap = CreateAnts();
+
+        /// <summary>8x8 diagonal black / white stripes; scrolling them makes the ants march.</summary>
+        private static SKBitmap CreateAnts()
+        {
+            var bmp = new SKBitmap(8, 8);
+            for (var y = 0; y < 8; y++)
+            for (var x = 0; x < 8; x++)
+                bmp.SetPixel(x, y, (x + y) % 8 < 4 ? SKColors.Black : SKColors.White);
+            return bmp;
+        }
         private static readonly SKColor Backdrop = SKColor.Parse("#2B2B2B");
         private static readonly SKShader Checker = CreateChecker();
 
@@ -301,6 +350,9 @@ public class MapCanvasControl : Control
             if (doc != null)
             {
                 DrawDocument(canvas);
+                DrawToolOverlay(canvas);
+                DrawAnts(canvas, selection);
+                DrawAnts(canvas, overlay?.Lasso);
                 DrawOutline(canvas);
             }
             canvas.Restore();
@@ -375,6 +427,53 @@ public class MapCanvasControl : Control
                 {
                     var sy = MathF.Floor(oy + y * s) + 0.5f;
                     canvas.DrawLine(left, sy, right, sy, grid);
+                }
+            }
+        }
+
+        private SKMatrix ToScreen => SKMatrix.CreateScaleTranslation((float)scale, (float)scale, (float)offset.X, (float)offset.Y);
+
+        /// <summary>Marching ants: the path in screen space, stroked 1px with a moving stripe shader.</summary>
+        private void DrawAnts(SKCanvas canvas, SKPath? path)
+        {
+            if (path == null) return;
+            using var screen = new SKPath(path);
+            screen.Transform(ToScreen);
+            using var shader = SKShader.CreateBitmap(AntBitmap, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat,
+                SKMatrix.CreateTranslation(antPhase, 0));
+            using var ants = new SKPaint { Shader = shader, Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = false };
+            canvas.DrawPath(screen, ants);
+        }
+
+        /// <summary>Line / curve preview and its draggable handles.</summary>
+        private void DrawToolOverlay(SKCanvas canvas)
+        {
+            if (overlay == null) return;
+            if (overlay.Stroke != null)
+            {
+                canvas.Save();
+                canvas.Translate((float)offset.X, (float)offset.Y);
+                canvas.Scale((float)scale);
+                using var p = new SKPaint
+                {
+                    Color = overlay.StrokeColor, Style = SKPaintStyle.Stroke, StrokeWidth = overlay.StrokeWidth,
+                    StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round, IsAntialias = overlay.StrokeAntialias,
+                };
+                canvas.DrawPath(overlay.Stroke, p);
+                canvas.Restore();
+            }
+            if (overlay.Handles.Count > 0)
+            {
+                using var guide = new SKPaint { Color = new SKColor(255, 255, 255, 140), Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true,
+                    PathEffect = SKPathEffect.CreateDash([4, 3], 0) };
+                using var fill = new SKPaint { Color = SKColors.White, IsAntialias = true };
+                using var ring = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, IsAntialias = true };
+                var pts = overlay.Handles.Select(h => ToScreen.MapPoint(h)).ToArray();
+                for (var i = 0; i + 1 < pts.Length; i++) canvas.DrawLine(pts[i], pts[i + 1], guide);
+                foreach (var pt in pts)
+                {
+                    canvas.DrawCircle(pt, 5, fill);
+                    canvas.DrawCircle(pt, 5, ring);
                 }
             }
         }
