@@ -72,7 +72,7 @@ A single uncompressed 24K RGBA layer requires ~1.15 GB RAM and exceeds standard 
 
 ### 3.3 Center Canvas & Bottom Status Bar
 - `#2B2B2B` workspace backdrop framing the map sheet with a subtle drop shadow and transparency checkerboard underneath (`MapCanvasControl`).
-- Viewport navigation: `MouseWheel` (and `Ctrl+MouseWheel`) zooms `5%–1600%` centered on the cursor; `Space + LeftDrag` or `MiddleMouseDrag` pans; `Ctrl+0` fits to screen; `Ctrl+1` jumps to `100%`.
+- Viewport navigation (exactly like Paint.NET, per the user): `MouseWheel` scrolls up/down, `Shift+MouseWheel` scrolls left/right, `Ctrl+MouseWheel` zooms `5%–1600%` centered on the cursor; `Space + LeftDrag` or `MiddleMouseDrag` pans; a map smaller than the window stays centered, a larger one scrolls only to its edge (+40px); `Ctrl+0` fits to screen; `Ctrl+1` jumps to `100%`.
 - Bottom Status Bar (`26px` tall): `StatusMessage | Width × Height | X: ..., Y: ... | Era: ... | ENG/AR` on the left + Zoom Out (`-`), `5–1600` slider, Zoom In (`+`), and `%` readout on the right.
 
 ### 3.4 Right Dock (~250px Wide — GIMP-Style Dual-View Layer Panel)
@@ -108,7 +108,7 @@ A single uncompressed 24K RGBA layer requires ~1.15 GB RAM and exceeds standard 
 - `Shift + Left-Click` (Bucket `F` / Wand `W`): Temporary Global flood fill / selection across the entire layer (replaces colors globally without needing a separate Swap Color button).
 - `Ctrl + Z` : Undo | `Ctrl + Y` or `Ctrl + Shift + Z` : Redo | `Ctrl + D` : Deselect.
 - `Ctrl + V` : Paste image as `.ref` layer in Active Era.
-- `Space + LeftDrag` / `MiddleDrag` : Pan | `MouseWheel` / `Ctrl+Wheel` : Zoom | `Ctrl+0` : Fit | `Ctrl+1` : 100%.
+- `Space + LeftDrag` / `MiddleDrag` : Pan | `Wheel` : Scroll up/down | `Shift+Wheel` : Scroll left/right | `Ctrl+Wheel` : Zoom | `Ctrl+0` : Fit | `Ctrl+1` : 100%.
 
 ### Dynamic Tool-Specific Options
 | Tool | Key | Options Shown in Top Bar |
@@ -184,20 +184,20 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 
 ## 7. Current Repository State & Phased Roadmap
 
-### Existing Files in `Midad.App/` (Steps 1.1 and 1.2 built 2026-12-16)
+### Existing Files in `Midad.App/` (Steps 1.1 to 1.4 built 2026-12-16)
 - `Midad.App.csproj` (`.NET 11.0`, `Avalonia 12.2.0`, `Avalonia.Themes.Fluent2 12.2.0`, `CommunityToolkit.Mvvm 8.4.2`)
 - `App.axaml` / `App.axaml.cs` (Dark mode + `<Fluent2Theme />` + explicit `DataContext`)
 - `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/ChannelSlider.cs`, `Controls/MapCanvasControl.cs`
-- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`
+- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`, `Engine/UndoHistory.cs`, `Engine/PaintEngine.cs` (Stroke + Sample), `Engine/ICanvasToolHost.cs`
 - `Models/Icons.cs`, `Models/ToolItem.cs`, `Models/SwatchItem.cs`, `Models/LayerNode.cs`
-- `ViewModels/MainWindowViewModel.cs`, `ViewModels/ViewModelBase.cs`
+- `ViewModels/MainWindowViewModel.cs`, `ViewModels/MainWindowViewModel.Painting.cs` (brush / eraser / picker / undo), `ViewModels/ViewModelBase.cs`
 - `Views/MainWindow.axaml`, `Views/MainWindow.axaml.cs`
 
 ### Development Roadmap (Build Strictly One Milestone at a Time)
 - **Phase 1 — Core 24K Tiled Engine & Paint.NET Shell:**
   - [x] **Step 1.1:** Avalonia 12.2 Dark UI (`Tools` above `Colors`, Dynamic Tool Options, GIMP Layer Dock, `Fluent2Theme`, zero emojis, zero `--` in XML comments).
   - [x] **Step 1.2:** Sparse `512×512` `TileBuffer`, `MapCanvasControl` viewport zoom/pan, pixel grid (`>=400%`), Paint.NET shortcuts (`W`=Magic Wand, `S`=Lasso).
-  - [ ] **Step 1.3–1.4:** `UndoHistory` (`512×512` tile-diff Undo/Redo), Hard Brush (`B`), Eraser (`E`), Color Picker (`K` + `Ctrl+Click`), Border-Lock, brush cursor outline.
+  - [x] **Step 1.3–1.4:** `UndoHistory` (`512×512` tile-diff Undo/Redo), Hard Brush (`B`), Eraser (`E`), Color Picker (`K` + `Ctrl+Click`), Border-Lock, brush cursor outline.
   - [ ] **Step 1.5:** 4-Point Line/Bezier Curve (`L`), Magic Wand (`W`) & Lasso (`S`) with animated marching-ants Selection Mask, Border-Locked Bucket (`F`) with **`Gap Jump`** (`0–20px`, default `1px`) & `Shift+Click` Global replacement.
   - [ ] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.
 - **Phase 2 — Dual Right Dock, 6-Stage Render Pipeline & Smart References:**
@@ -213,3 +213,8 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 1. Inspect existing files in `Midad.App/` before modifying them; preserve `Avalonia 12.2.0`, `<Fluent2Theme />`, `MinWidth="0"` compact styles, and existing shortcuts (`W`=Wand, `S`=Lasso).
 2. Implement one small step at a time, run `dotnet build` / `dotnet run` to verify zero errors/warnings, and let the user test visually before moving to the next step.
 3. Keep `git status` clean (`.gitignore` excludes `bin/` and `obj/`) and commit after every verified milestone.
+## 9. Engine Notes (learned while building)
+- Strokes compute each pixel from its ORIGINAL value (the undo snapshot) plus the highest coverage seen this stroke, so overlapping stamps never build up opacity.
+- Border-Lock protects opaque `#000000` and `#FF0000` pixels, except when the brush colour itself is a locked colour (then you are drawing borders).
+- `TileBuffer.GetImage` caches at most 256 tile snapshots; the far-zoom overview is updated per changed tile, never rebuilt whole while painting.
+- Engine logic is tested headlessly (a scratch console project referencing `Midad.App.csproj`), so tests never need to drive the user's mouse.

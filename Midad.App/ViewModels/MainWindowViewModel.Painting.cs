@@ -1,0 +1,143 @@
+using System.ComponentModel;
+using Avalonia.Input;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.Input;
+using Midad.Engine;
+using Midad.Models;
+using SkiaSharp;
+
+namespace Midad.ViewModels;
+
+/// <summary>Painting tools (Brush, Eraser, Color Picker) and Undo / Redo.</summary>
+public partial class MainWindowViewModel : ICanvasToolHost
+{
+    private Stroke? _stroke;
+    private TileEditSession? _session;
+    private string _strokeName = "";
+    private ToolItem? _toolBeforePicker;
+
+    public event Action? CanvasInvalidated;
+
+    /// <summary>Lets the canvas control reach the tool host through a binding.</summary>
+    public ICanvasToolHost ToolHost => this;
+
+    public CursorOutline? Outline => SelectedTool.Kind switch
+    {
+        ToolKind.Brush => new CursorOutline((int)BrushSize, ShapeIndex == 1),
+        ToolKind.Eraser => new CursorOutline((int)EraserSize, ShapeIndex == 1),
+        _ => null,
+    };
+
+    private static readonly HashSet<string> OutlineProps =
+        [nameof(SelectedTool), nameof(BrushSize), nameof(EraserSize), nameof(ShapeIndex)];
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName != null && OutlineProps.Contains(e.PropertyName)) CanvasInvalidated?.Invoke();
+    }
+
+    partial void OnSelectedToolChanged(ToolItem? oldValue, ToolItem newValue)
+    {
+        if (newValue.Kind == ToolKind.Picker && oldValue != null && oldValue.Kind != ToolKind.Picker)
+            _toolBeforePicker = oldValue;
+    }
+
+    private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);
+
+    // ---------------- ICanvasToolHost ----------------
+
+    public void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers)
+    {
+        switch (SelectedTool.Kind)
+        {
+            case ToolKind.Brush when modifiers.HasFlag(KeyModifiers.Control):
+                Pick(x, y, rightButton, switchBack: false);
+                break;
+            case ToolKind.Brush:
+                BeginStroke(x, y, rightButton ? SecondaryColor : PrimaryColor, erase: false, (int)BrushSize, "Brush");
+                break;
+            case ToolKind.Eraser:
+                BeginStroke(x, y, Colors.Transparent, erase: true, (int)EraserSize, "Eraser");
+                break;
+            case ToolKind.Picker:
+                Pick(x, y, rightButton, SwitchBack);
+                break;
+            case ToolKind.Bucket or ToolKind.Wand or ToolKind.Lasso or ToolKind.Line:
+                StatusMessage = $"{SelectedTool.Name} arrives in Step 1.5";
+                break;
+            default:
+                StatusMessage = $"{SelectedTool.Name} arrives in a later phase";
+                break;
+        }
+    }
+
+    public void PointerDrag(double x, double y)
+    {
+        if (_stroke == null) return;
+        _stroke.LineTo(x, y);
+        CanvasInvalidated?.Invoke();
+    }
+
+    public void PointerUp()
+    {
+        if (_session == null) return;
+        var cmd = _session.Commit(_strokeName);
+        if (cmd != null) Document.History.Push(cmd);
+        _stroke = null;
+        _session = null;
+        AfterEdit(cmd != null ? $"{_strokeName} stroke ({cmd.TileCount} tile{(cmd.TileCount == 1 ? "" : "s")})" : "Nothing changed");
+    }
+
+    private void BeginStroke(double x, double y, Color color, bool erase, int size, string name)
+    {
+        if (SelectedLayer?.IsLocked == true)
+        {
+            StatusMessage = $"Layer \"{SelectedLayer.Name}\" is locked";
+            return;
+        }
+        _strokeName = name;
+        _session = new TileEditSession(Document.Layer);
+        var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase);
+        _stroke = new Stroke(Document.Layer, settings, _session, x, y);
+        CanvasInvalidated?.Invoke();
+    }
+
+    private void Pick(double x, double y, bool secondary, bool switchBack)
+    {
+        var px = (int)Math.Floor(x);
+        var py = (int)Math.Floor(y);
+        if (px < 0 || py < 0 || px >= DocWidth || py >= DocHeight) return;
+        var merged = SelectedTool.Kind != ToolKind.Picker || SampleIndex == 1;
+        var c = PaintEngine.Sample(Document.Layer, Document.Background, px, py, merged);
+        var color = Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
+        if (secondary) SecondaryColor = color; else PrimaryColor = color;
+        StatusMessage = $"Picked #{c.Red:X2}{c.Green:X2}{c.Blue:X2} into {(secondary ? "secondary" : "primary")}";
+        if (switchBack && _toolBeforePicker != null) SelectedTool = _toolBeforePicker;
+    }
+
+    private void AfterEdit(string status)
+    {
+        StatusMessage = status;
+        OnPropertyChanged(nameof(MemoryText));
+        CanvasInvalidated?.Invoke();
+    }
+
+    // ---------------- Undo / Redo ----------------
+
+    [RelayCommand]
+    private void Undo()
+    {
+        if (_stroke != null) return;
+        var cmd = Document.History.Undo();
+        AfterEdit(cmd == null ? "Nothing to undo" : $"Undo: {cmd.Name}");
+    }
+
+    [RelayCommand]
+    private void Redo()
+    {
+        if (_stroke != null) return;
+        var cmd = Document.History.Redo();
+        AfterEdit(cmd == null ? "Nothing to redo" : $"Redo: {cmd.Name}");
+    }
+}

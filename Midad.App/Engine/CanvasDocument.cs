@@ -16,43 +16,77 @@ public sealed class CanvasDocument : IDisposable
         Width = width;
         Height = height;
         Layer = new TileBuffer(width, height);
+        Layer.TileChanged += OnTileChanged;
     }
+
+    /// <summary>Undo / redo history for this document.</summary>
+    public UndoHistory History { get; } = new();
 
     public int Width { get; }
     public int Height { get; }
     public SKColor Background { get; set; } = SKColor.Parse("#34587C");
     public TileBuffer Layer { get; }
 
+    private SKBitmap? _overviewBmp;
     private SKImage? _overview;
-    private int _overviewVersion = -1;
     private readonly object _overviewLock = new();
+    private readonly HashSet<(int tx, int ty)> _overviewDirty = new();
+    private bool _overviewDirtyAll = true;
 
-    /// <summary>Downscaled copy of the whole layer, rebuilt lazily when the layer changed.</summary>
+    private void OnTileChanged(int tx, int ty)
+    {
+        lock (_overviewDirty) _overviewDirty.Add((tx, ty));
+    }
+
+    /// <summary>
+    /// Downscaled copy of the whole layer for far-out zoom. Built once, then only the
+    /// tiles that changed since the last frame are redrawn into it.
+    /// </summary>
     public SKImage GetOverview()
     {
         lock (_overviewLock)
         {
-            if (_overview != null && _overviewVersion == Layer.Version) return _overview;
-            var ow = Math.Max(1, Width / OverviewFactor);
-            var oh = Math.Max(1, Height / OverviewFactor);
-            using var surface = SKSurface.Create(new SKImageInfo(ow, oh, SKColorType.Bgra8888, SKAlphaType.Premul));
-            var c = surface.Canvas;
-            c.Clear(SKColors.Transparent);
-            c.Scale(1f / OverviewFactor);
+            List<(int tx, int ty)> dirty;
+            lock (_overviewDirty)
+            {
+                dirty = _overviewDirty.ToList();
+                _overviewDirty.Clear();
+            }
+            if (_overview != null && !_overviewDirtyAll && dirty.Count == 0) return _overview;
+
+            if (_overviewBmp == null)
+            {
+                _overviewBmp = new SKBitmap(new SKImageInfo(Math.Max(1, Width / OverviewFactor), Math.Max(1, Height / OverviewFactor),
+                    SKColorType.Bgra8888, SKAlphaType.Premul));
+                _overviewDirtyAll = true;
+            }
+
+            const int T = TileBuffer.TileSize;
+            const int S = T / OverviewFactor; // one tile = 64 overview pixels
             var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+            using (var c = new SKCanvas(_overviewBmp))
             lock (Layer.SyncRoot)
             {
-                foreach (var (tx, ty) in Layer.Keys())
+                IEnumerable<(int tx, int ty)> todo = dirty;
+                if (_overviewDirtyAll)
                 {
-                    var img = Layer.GetImage(tx, ty);
-                    if (img == null) continue;
-                    var dst = SKRect.Create(tx * TileBuffer.TileSize, ty * TileBuffer.TileSize, TileBuffer.TileSize, TileBuffer.TileSize);
-                    c.DrawImage(img, SKRect.Create(0, 0, TileBuffer.TileSize, TileBuffer.TileSize), dst, sampling);
+                    c.Clear(SKColors.Transparent);
+                    todo = Layer.Keys();
+                    _overviewDirtyAll = false;
                 }
-                _overviewVersion = Layer.Version;
+                foreach (var (tx, ty) in todo)
+                {
+                    var dst = SKRect.Create(tx * S, ty * S, S, S);
+                    c.Save();
+                    c.ClipRect(dst);
+                    c.Clear(SKColors.Transparent);
+                    c.Restore();
+                    Layer.DrawTileUncached(c, tx, ty, dst, sampling);
+                }
             }
+            _overviewBmp.NotifyPixelsChanged();
             _overview?.Dispose();
-            _overview = surface.Snapshot();
+            _overview = SKImage.FromBitmap(_overviewBmp);
             return _overview;
         }
     }
@@ -107,5 +141,6 @@ public sealed class CanvasDocument : IDisposable
     {
         Layer.Dispose();
         _overview?.Dispose();
+        _overviewBmp?.Dispose();
     }
 }

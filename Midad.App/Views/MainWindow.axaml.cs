@@ -53,9 +53,9 @@ public partial class MainWindow : Window
             {
                 case Key.D0 or Key.NumPad0: vm.FitToScreenCommand.Execute(null); e.Handled = true; break;
                 case Key.D1 or Key.NumPad1: vm.ActualSizeCommand.Execute(null); e.Handled = true; break;
-                case Key.Z when shift: vm.NotYetCommand.Execute("Redo (Step 1.3)"); e.Handled = true; break;
-                case Key.Z: vm.NotYetCommand.Execute("Undo (Step 1.3)"); e.Handled = true; break;
-                case Key.Y: vm.NotYetCommand.Execute("Redo (Step 1.3)"); e.Handled = true; break;
+                case Key.Z when shift: vm.RedoCommand.Execute(null); e.Handled = true; break;
+                case Key.Z: vm.UndoCommand.Execute(null); e.Handled = true; break;
+                case Key.Y: vm.RedoCommand.Execute(null); e.Handled = true; break;
                 case Key.D: vm.NotYetCommand.Execute("Deselect (Step 1.5)"); e.Handled = true; break;
             }
             return;

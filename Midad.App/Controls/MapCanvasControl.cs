@@ -14,11 +14,14 @@ namespace Midad.Controls;
 /// <summary>
 /// Viewport onto a <see cref="CanvasDocument"/>. Draws only the 512x512 tiles that are on screen,
 /// using Skia directly through ISkiaSharpApiLeaseFeature.
-/// Wheel / Ctrl+Wheel zooms around the cursor, Space+LeftDrag or MiddleDrag pans.
+/// Paint.NET navigation: Wheel scrolls up/down, Shift+Wheel scrolls left/right, Ctrl+Wheel zooms
+/// around the cursor, Space+LeftDrag or MiddleDrag pans. Tool clicks go to <see cref="ToolHost"/>.
 /// </summary>
 public class MapCanvasControl : Control
 {
     public const double MinZoom = 5, MaxZoom = 1600;
+    private const double ScrollStep = 90;   // screen pixels per wheel notch
+    private const double EdgeMargin = 40;   // how far past the map edge you can scroll
 
     public static readonly StyledProperty<CanvasDocument?> DocumentProperty =
         AvaloniaProperty.Register<MapCanvasControl, CanvasDocument?>(nameof(Document));
@@ -28,8 +31,12 @@ public class MapCanvasControl : Control
         AvaloniaProperty.Register<MapCanvasControl, double>(nameof(Zoom), 100, defaultBindingMode: BindingMode.TwoWay,
             coerce: (_, v) => Math.Clamp(v, MinZoom, MaxZoom));
 
+    public static readonly StyledProperty<ICanvasToolHost?> ToolHostProperty =
+        AvaloniaProperty.Register<MapCanvasControl, ICanvasToolHost?>(nameof(ToolHost));
+
     public CanvasDocument? Document { get => GetValue(DocumentProperty); set => SetValue(DocumentProperty, value); }
     public double Zoom { get => GetValue(ZoomProperty); set => SetValue(ZoomProperty, value); }
+    public ICanvasToolHost? ToolHost { get => GetValue(ToolHostProperty); set => SetValue(ToolHostProperty, value); }
 
     /// <summary>Raised with the map pixel under the cursor, or null when the cursor is off the map.</summary>
     public event Action<PixelPoint?>? CursorMoved;
@@ -43,10 +50,11 @@ public class MapCanvasControl : Control
 
     private bool _spaceHeld;
     private Point _offset;            // screen position of map pixel (0,0)
-    private bool _internalZoom;       // zoom change came from the wheel (already anchored)
+    private bool _internalZoom;       // zoom change came from Ctrl+Wheel (already anchored)
     private bool _needsFit = true;
-    private bool _panning;
+    private bool _panning, _drawing;
     private Point _panStart, _panOffsetStart;
+    private Point? _cursorDoc;        // cursor in map coordinates (for the brush outline)
 
     static MapCanvasControl()
     {
@@ -65,18 +73,10 @@ public class MapCanvasControl : Control
         const double margin = 24;
         var s = Math.Min((Bounds.Width - margin * 2) / doc.Width, (Bounds.Height - margin * 2) / doc.Height);
         SetZoomAnchored(s * 100, null);
-        Center();
         _needsFit = false;
     }
 
     public void ActualSize() => SetZoomAnchored(100, null);
-
-    private void Center()
-    {
-        if (Document is not { } doc) return;
-        _offset = new Point(Math.Round((Bounds.Width - doc.Width * Scale) / 2), Math.Round((Bounds.Height - doc.Height * Scale) / 2));
-        InvalidateVisual();
-    }
 
     /// <summary>Zoom so that the screen point <paramref name="anchor"/> stays over the same map pixel.</summary>
     private void SetZoomAnchored(double zoom, Point? anchor)
@@ -88,7 +88,22 @@ public class MapCanvasControl : Control
         _internalZoom = true;
         Zoom = zoom;
         _internalZoom = false;
-        _offset = new Point(Math.Round(a.X - docX * Scale), Math.Round(a.Y - docY * Scale));
+        _offset = new Point(a.X - docX * Scale, a.Y - docY * Scale);
+        ClampOffset();
+    }
+
+    /// <summary>
+    /// Paint.NET behaviour: a map smaller than the window stays centred on that axis; a larger one
+    /// can only be scrolled until its edge (plus a small margin) reaches the window edge.
+    /// </summary>
+    private void ClampOffset()
+    {
+        if (Document is not { } doc) return;
+        double Axis(double off, double view, double content) =>
+            content + EdgeMargin * 2 <= view
+                ? Math.Round((view - content) / 2)
+                : Math.Round(Math.Clamp(off, view - content - EdgeMargin, EdgeMargin));
+        _offset = new Point(Axis(_offset.X, Bounds.Width, doc.Width * Scale), Axis(_offset.Y, Bounds.Height, doc.Height * Scale));
         InvalidateVisual();
     }
 
@@ -101,11 +116,24 @@ public class MapCanvasControl : Control
             var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
             var docX = (c.X - _offset.X) / oldScale;
             var docY = (c.Y - _offset.Y) / oldScale;
-            _offset = new Point(Math.Round(c.X - docX * Scale), Math.Round(c.Y - docY * Scale));
+            _offset = new Point(c.X - docX * Scale, c.Y - docY * Scale);
         }
         base.OnPropertyChanged(change);
+        if (change.Property == ZoomProperty && !_internalZoom) ClampOffset();
         if (change.Property == DocumentProperty) { _needsFit = true; FitToScreen(); }
-        if (change.Property == BoundsProperty && _needsFit) FitToScreen();
+        if (change.Property == BoundsProperty) { if (_needsFit) FitToScreen(); else ClampOffset(); }
+        if (change.Property == ToolHostProperty)
+        {
+            if (change.OldValue is ICanvasToolHost oldHost) oldHost.CanvasInvalidated -= OnHostInvalidated;
+            if (change.NewValue is ICanvasToolHost newHost) newHost.CanvasInvalidated += OnHostInvalidated;
+            UpdateCursor();
+        }
+    }
+
+    private void OnHostInvalidated()
+    {
+        UpdateCursor();
+        InvalidateVisual();
     }
 
     // ---------------- Input ----------------
@@ -113,8 +141,20 @@ public class MapCanvasControl : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        var factor = e.Delta.Y > 0 ? 1.2 : 1 / 1.2;
-        SetZoomAnchored(Zoom * factor, e.GetPosition(this));
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            var factor = e.Delta.Y > 0 ? 1.2 : e.Delta.Y < 0 ? 1 / 1.2 : 1;
+            SetZoomAnchored(Zoom * factor, e.GetPosition(this));
+        }
+        else
+        {
+            var dx = e.Delta.X;
+            var dy = e.Delta.Y;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && dx == 0) { dx = dy; dy = 0; }
+            _offset = new Point(_offset.X + dx * ScrollStep, _offset.Y + dy * ScrollStep);
+            ClampOffset();
+        }
+        ReportCursor(e.GetPosition(this));
         e.Handled = true;
     }
 
@@ -122,14 +162,24 @@ public class MapCanvasControl : Control
     {
         base.OnPointerPressed(e);
         Focus();
+        var pos = e.GetPosition(this);
         var p = e.GetCurrentPoint(this).Properties;
         if (p.IsMiddleButtonPressed || (p.IsLeftButtonPressed && _spaceHeld))
         {
             _panning = true;
-            _panStart = e.GetPosition(this);
+            _panStart = pos;
             _panOffsetStart = _offset;
             e.Pointer.Capture(this);
             UpdateCursor();
+            e.Handled = true;
+            return;
+        }
+        if ((p.IsLeftButtonPressed || p.IsRightButtonPressed) && ToolHost is { } host && Document != null)
+        {
+            var d = ToDoc(pos);
+            _drawing = true;
+            e.Pointer.Capture(this);
+            host.PointerDown(d.X, d.Y, p.IsRightButtonPressed, e.KeyModifiers);
             e.Handled = true;
         }
     }
@@ -141,8 +191,13 @@ public class MapCanvasControl : Control
         if (_panning)
         {
             var d = pos - _panStart;
-            _offset = new Point(Math.Round(_panOffsetStart.X + d.X), Math.Round(_panOffsetStart.Y + d.Y));
-            InvalidateVisual();
+            _offset = new Point(_panOffsetStart.X + d.X, _panOffsetStart.Y + d.Y);
+            ClampOffset();
+        }
+        else if (_drawing && ToolHost is { } host)
+        {
+            var d = ToDoc(pos);
+            host.PointerDrag(d.X, d.Y);
         }
         ReportCursor(pos);
     }
@@ -156,33 +211,61 @@ public class MapCanvasControl : Control
             e.Pointer.Capture(null);
             UpdateCursor();
         }
+        if (_drawing)
+        {
+            _drawing = false;
+            e.Pointer.Capture(null);
+            ToolHost?.PointerUp();
+        }
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _panning = false;
+        if (_drawing)
+        {
+            _drawing = false;
+            ToolHost?.PointerUp();
+        }
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        _cursorDoc = null;
         CursorMoved?.Invoke(null);
+        InvalidateVisual();
     }
+
+    private Point ToDoc(Point screen) => new((screen.X - _offset.X) / Scale, (screen.Y - _offset.Y) / Scale);
 
     private void ReportCursor(Point pos)
     {
         if (Document is not { } doc) return;
-        var x = (int)Math.Floor((pos.X - _offset.X) / Scale);
-        var y = (int)Math.Floor((pos.Y - _offset.Y) / Scale);
+        var d = ToDoc(pos);
+        _cursorDoc = d;
+        var x = (int)Math.Floor(d.X);
+        var y = (int)Math.Floor(d.Y);
         CursorMoved?.Invoke(x >= 0 && y >= 0 && x < doc.Width && y < doc.Height ? new PixelPoint(x, y) : null);
+        if (ToolHost?.Outline != null) InvalidateVisual();
     }
 
     private void UpdateCursor() =>
-        Cursor = new Cursor(_panning || _spaceHeld ? StandardCursorType.SizeAll : StandardCursorType.Cross);
+        Cursor = new Cursor(_panning || _spaceHeld ? StandardCursorType.SizeAll
+            : ToolHost?.Outline != null ? StandardCursorType.None
+            : StandardCursorType.Cross);
 
     // ---------------- Rendering ----------------
 
     public override void Render(DrawingContext context)
     {
-        context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale));
+        var outline = _panning || _spaceHeld ? null : ToolHost?.Outline;
+        context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline));
     }
 
-    private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale) : ICustomDrawOperation
+    private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale, Point? cursor, CursorOutline? outline)
+        : ICustomDrawOperation
     {
         private static readonly SKColor Backdrop = SKColor.Parse("#2B2B2B");
         private static readonly SKShader Checker = CreateChecker();
@@ -215,7 +298,11 @@ public class MapCanvasControl : Control
             canvas.ClipRect(SKRect.Create(0, 0, (float)bounds.Width, (float)bounds.Height));
             canvas.Clear(Backdrop);
 
-            if (doc != null) DrawDocument(canvas);
+            if (doc != null)
+            {
+                DrawDocument(canvas);
+                DrawOutline(canvas);
+            }
             canvas.Restore();
         }
 
@@ -290,6 +377,38 @@ public class MapCanvasControl : Control
                     canvas.DrawLine(left, sy, right, sy, grid);
                 }
             }
+        }
+
+        /// <summary>Paint.NET-style brush outline: a black and a white ring so it shows on any colour.</summary>
+        private void DrawOutline(SKCanvas canvas)
+        {
+            if (cursor is not { } c || outline is not { } o) return;
+            var (cx, cy) = Stroke.SnapCenter(c.X, c.Y, o.Size);
+            var sx = (float)(offset.X + cx * scale);
+            var sy = (float)(offset.Y + cy * scale);
+            var r = (float)(o.Size * scale / 2);
+            using var black = new SKPaint { Color = new SKColor(0, 0, 0, 200), Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true };
+            using var white = new SKPaint { Color = new SKColor(255, 255, 255, 220), Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true };
+            if (r >= 2)
+            {
+                if (o.Square)
+                {
+                    canvas.DrawRect(SKRect.Create(sx - r - 0.5f, sy - r - 0.5f, r * 2 + 1, r * 2 + 1), black);
+                    canvas.DrawRect(SKRect.Create(sx - r + 0.5f, sy - r + 0.5f, r * 2 - 1, r * 2 - 1), white);
+                }
+                else
+                {
+                    canvas.DrawCircle(sx, sy, r + 0.5f, black);
+                    canvas.DrawCircle(sx, sy, Math.Max(0.5f, r - 0.5f), white);
+                }
+            }
+            // Small centre cross so tiny brushes are still easy to aim.
+            var px = MathF.Floor(sx) + 0.5f;
+            var py = MathF.Floor(sy) + 0.5f;
+            canvas.DrawLine(px - 4, py, px + 5, py, black);
+            canvas.DrawLine(px, py - 4, px, py + 5, black);
+            canvas.DrawLine(px - 3, py, px + 4, py, white);
+            canvas.DrawLine(px, py - 3, px, py + 4, white);
         }
     }
 }
