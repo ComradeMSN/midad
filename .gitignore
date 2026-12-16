@@ -1,12 +1,3 @@
-# This folder also holds personal map art (.pdn, .jpg, country/layer folders).
-# Track only the app source and project docs.
-/*
-!/.gitignore
-!/CLAUDE.md
-!/Midad.sln
-!/Midad.App/
-!/Run Midad.cmd
-
 bin/
 obj/
 .vs/
