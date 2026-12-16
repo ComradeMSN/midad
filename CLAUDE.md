@@ -116,10 +116,10 @@ A single uncompressed 24K RGBA layer requires ~1.15 GB RAM and exceeds standard 
 | **Hard Brush** | `B` | `Size (1–200, stepper+wheel)`, `Shape (Circle/Square)`, `Opacity %`, `Hard Edge`, `Border-Lock`, `Pattern (Solid/Stripes)` |
 | **Eraser** | `E` | `Size (1–200, stepper+wheel)`, `Shape (Circle/Square)`, `Opacity %`, `Hard Edge`, `Border-Lock` |
 | **Paint Bucket** | `F` | `Opacity %`, `Tolerance % (0–100, bar+wheel)`, `Contiguous`, **`Gap Jump (0–20px, default 1px)`**, `Border-Lock`, `Fill (Solid/Stripes)` |
-| **Magic Wand** | `W` | `Mode (Replace/Add/Subtract/Intersect)`, `Tolerance %`, `Contiguous`, **`Gap Jump (0–20px, default 1px)`**, *(Phase 4: `Auto-Label HOI4`)* |
+| **Magic Wand** | `W` | `Mode (Replace/Add/Subtract/Intersect, 4 visible buttons)`, `Tolerance %`, `Contiguous`, **`Gap Jump (0–20px, default 1px)`**, *(Phase 4: `Auto-Label HOI4`)* |
 | **Lasso Select** | `S` | `Mode (Replace/Add/Subtract/Intersect)`, `Type (Freehand/Polygon)` |
 | **Color Picker** | `K` | `Sample (Active Layer/Merged)`, `Switch Back After Pick` |
-| **Line / Curve** | `L` | `Size (1–50)`, `Opacity %`, `Type (Line/4-Point Bezier)`, `Style (Solid/Multi-Color Dashed)`, `Hard Edge` |
+| **Line / Curve** | `L` | `Size (1–50)`, `Opacity %`, `Joints (0–12, default 3)`, `Bends (Curvy/Sharp)`, `Style (Solid/Multi-Color Dashed)`, `Hard Edge` |
 | **Move / Transform** | `M` | `Sampling (Crisp Nearest-Neighbor / Smooth Bilinear)`, `Lock Aspect`, *(on `.ref`: `2/3-Point Pin Align`)* |
 | **Text / Labels** | `T` | `Path (Box/Curved)`, `Group (States/Regions/Cities/Seas/YearStamp)`, `Font/Size/Bold/Italic/Spacing`, `Outline`, `Shadow` |
 | **Flag Library** | `G` | `Scale %`, `Auto-Learn Nation Swatch`, `Library Folder`, `Search / Open Library` |
@@ -220,5 +220,9 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 - Engine logic is tested headlessly (a scratch console project referencing `Midad.App.csproj`), so tests never need to drive the user's mouse.
 - Tool cursors (per the user, like Paint.NET): every tool shows a crosshair with its own icon; Brush and Eraser show the size outline instead. `Switch Back After Pick` is ON by default.
 - Selection: Wand / Lasso use the Mode box, or `Ctrl+click` = Add, `Alt+click` = Subtract. Lasso Polygon: click to add points, right-click or click the first point to close, `Enter` closes, `Esc` cancels. `Ctrl+A` select all, `Ctrl+D` deselect, `Delete` erases inside the selection. Brush, eraser, line and bucket are clipped to the selection.
-- Line / Curve: drag to draw; the handles stay editable until `Enter`, a click away from the handles, or a tool switch commits it (`Esc` cancels).
+- Line / Curve (per the user): 2 ends + `Joints` handles (default 3). Curvy = Catmull-Rom through every handle, Sharp = straight segments. The line is written to the layer on mouse-up as one undo step, so `Ctrl+Z` removes it at once; its handles stay: dragging one takes the line off, previews, and writes it again. No `Enter` needed (Enter just drops the handles, `Esc` removes the line).
+- Selection changes are undo steps (`SelectionCommand` in `UndoHistory`), so `Ctrl+Z` undoes a lasso / wand selection. `Ctrl+Z` during a polygon lasso drops only that lasso.
+- Selections get a light blue tint (`Controls/SelectionTint.cs`: alpha image per selected tile, 1/4 or 1/16 size when zoomed out) under the marching ants. Mode / Type options are segmented buttons (`Controls/IndexConverter.cs`), not dropdowns.
+- Brush / eraser outline follows the mouse smoothly (not snapped to pixels); Brush and Eraser cursors also show their icon.
+- Mouse Back button = Undo, Forward button = Redo (anywhere in the window).
 - `Run Midad.cmd` runs the Release build: fills are about 4x faster than Debug (a 16-million-pixel continent selects in about 0.5 s).

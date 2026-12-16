@@ -57,6 +57,7 @@ public class MapCanvasControl : Control
     private Point _panStart, _panOffsetStart;
     private Point? _cursorDoc;        // cursor in map coordinates (for the brush outline)
     private int _antPhase;            // marching ants animation step
+    private readonly SelectionTint _tint = new(); // blue fill inside the selection (render thread only)
     private readonly DispatcherTimer _antTimer;
 
     public MapCanvasControl()
@@ -283,10 +284,10 @@ public class MapCanvasControl : Control
     {
         if (_panning || _spaceHeld) Cursor = new Cursor(StandardCursorType.SizeAll);
         else if (ToolHost is not { } host) Cursor = new Cursor(StandardCursorType.Cross);
-        else if (host.Outline != null) Cursor = new Cursor(StandardCursorType.None); // brush outline is drawn instead
         else
         {
-            try { Cursor = ToolCursors.For(host.ActiveTool, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1); }
+            // Brush and Eraser: the size outline is drawn by the canvas, the cursor adds just the tool icon.
+            try { Cursor = ToolCursors.For(host.ActiveTool, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, iconOnly: host.Outline != null); }
             catch { Cursor = new Cursor(StandardCursorType.Cross); } // never let a cursor image break painting
         }
     }
@@ -298,11 +299,11 @@ public class MapCanvasControl : Control
         var outline = _panning || _spaceHeld ? null : ToolHost?.Outline;
         if (ToolHost is { } h) h.ViewScale = Scale;
         context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline,
-            ToolHost?.SelectionOutline, ToolHost?.Overlay, _antPhase));
+            ToolHost?.SelectionOutline, ToolHost?.Selection, _tint, ToolHost?.Overlay, _antPhase));
     }
 
     private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale, Point? cursor, CursorOutline? outline,
-        SKPath? selection, ToolOverlay? overlay, int antPhase)
+        SKPath? selection, SelectionMask? selMask, SelectionTint tint, ToolOverlay? overlay, int antPhase)
         : ICustomDrawOperation
     {
         private static readonly SKBitmap AntBitmap = CreateAnts();
@@ -350,6 +351,7 @@ public class MapCanvasControl : Control
             if (doc != null)
             {
                 DrawDocument(canvas);
+                if (selMask != null) tint.Draw(canvas, selMask, offset, scale, bounds);
                 DrawToolOverlay(canvas);
                 DrawAnts(canvas, selection);
                 DrawAnts(canvas, overlay?.Lasso);
@@ -482,9 +484,9 @@ public class MapCanvasControl : Control
         private void DrawOutline(SKCanvas canvas)
         {
             if (cursor is not { } c || outline is not { } o) return;
-            var (cx, cy) = Stroke.SnapCenter(c.X, c.Y, o.Size);
-            var sx = (float)(offset.X + cx * scale);
-            var sy = (float)(offset.Y + cy * scale);
+            // Follows the mouse smoothly (not snapped to map pixels); the paint itself stays pixel-exact.
+            var sx = (float)(offset.X + c.X * scale);
+            var sy = (float)(offset.Y + c.Y * scale);
             var r = (float)(o.Size * scale / 2);
             using var black = new SKPaint { Color = new SKColor(0, 0, 0, 200), Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true };
             using var white = new SKPaint { Color = new SKColor(255, 255, 255, 220), Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true };
@@ -502,8 +504,8 @@ public class MapCanvasControl : Control
                 }
             }
             // Small centre cross so tiny brushes are still easy to aim.
-            var px = MathF.Floor(sx) + 0.5f;
-            var py = MathF.Floor(sy) + 0.5f;
+            var px = MathF.Round(sx) + 0.5f;
+            var py = MathF.Round(sy) + 0.5f;
             canvas.DrawLine(px - 4, py, px + 5, py, black);
             canvas.DrawLine(px, py - 4, px, py + 5, black);
             canvas.DrawLine(px - 3, py, px + 4, py, white);

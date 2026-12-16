@@ -43,6 +43,9 @@ public interface ICanvasToolHost
     /// <summary>Selection outline in map coordinates, drawn as marching ants. Null when nothing is selected.</summary>
     SKPath? SelectionOutline { get; }
 
+    /// <summary>The selected pixels, tinted blue on screen. Never changed in place once set.</summary>
+    SelectionMask? Selection { get; }
+
     ToolOverlay? Overlay { get; }
 
     /// <summary>Screen pixels per map pixel, set by the canvas (used for handle hit-testing).</summary>

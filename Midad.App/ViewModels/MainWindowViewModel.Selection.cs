@@ -13,13 +13,15 @@ public partial class MainWindowViewModel
     private SelectionMask? _selection;
     private List<SKPoint>? _lasso;
     private SelectionMode _lassoMode;
-    private List<SKPoint>? _line;
+    private List<SKPoint>? _line;          // handles of the line just drawn (ends + joints)
+    private IUndoCommand? _lineCmd;        // its pixels in the history, so Ctrl+Z removes it
     private int _dragHandle = -1;
     private bool _lineCreating;
     private bool _lineSecondary;
 
     public ToolKind ActiveTool => SelectedTool.Kind;
     public SKPath? SelectionOutline { get; private set; }
+    public SelectionMask? Selection => _selection;
     public ToolOverlay? Overlay { get; private set; }
     public double ViewScale { get; set; } = 1;
     public bool HasSelection => _selection != null;
@@ -29,12 +31,20 @@ public partial class MainWindowViewModel
 
     // ---------------- Selection ----------------
 
-    private void SetSelection(SelectionMask? mask, string? status = null)
+    /// <summary>Changes the selection as one undo step (Ctrl+Z brings the previous one back).</summary>
+    private void SetSelection(SelectionMask? mask, string? status = null, string name = "Selection")
+    {
+        var before = _selection;
+        ApplySelection(mask);
+        if (before != _selection) Document.History.Push(new SelectionCommand(name, before, _selection, ApplySelection));
+        StatusMessage = status ?? (_selection == null ? "Selection cleared" : $"Selected {_selection.CountPixels():N0} pixels");
+    }
+
+    private void ApplySelection(SelectionMask? mask)
     {
         _selection = mask is { IsEmpty: false } ? mask : null;
         SelectionOutline = _selection?.BuildOutline();
         OnPropertyChanged(nameof(HasSelection));
-        StatusMessage = status ?? (_selection == null ? "Selection cleared" : $"Selected {_selection.CountPixels():N0} pixels");
         CanvasInvalidated?.Invoke();
     }
 
@@ -45,10 +55,13 @@ public partial class MainWindowViewModel
         : (SelectionMode)SelModeIndex;
 
     [RelayCommand]
-    private void Deselect() => SetSelection(null);
+    private void Deselect()
+    {
+        if (_selection != null) SetSelection(null, name: "Deselect");
+    }
 
     [RelayCommand]
-    private void SelectAll() => SetSelection(SelectionMask.All(DocWidth, DocHeight), "Selected everything");
+    private void SelectAll() => SetSelection(SelectionMask.All(DocWidth, DocHeight), "Selected everything", "Select All");
 
     /// <summary>Delete key: erase what is inside the selection (undoable).</summary>
     [RelayCommand]
@@ -68,11 +81,12 @@ public partial class MainWindowViewModel
         return true;
     }
 
-    private void PushEdit(TileEditSession session, string name)
+    private TileDiffCommand? PushEdit(TileEditSession session, string name)
     {
         var cmd = session.Commit(name);
         if (cmd != null) Document.History.Push(cmd);
         AfterEdit(cmd == null ? "Nothing changed" : $"{name} ({cmd.TileCount} tile{(cmd.TileCount == 1 ? "" : "s")})");
+        return cmd;
     }
 
     // ---------------- Magic Wand ----------------
@@ -84,7 +98,7 @@ public partial class MainWindowViewModel
         var found = FloodFill.Find(Document.Layer, (int)Math.Floor(x), (int)Math.Floor(y), Tolerance, !global, (int)GapJump, lockBorders: false);
         var mode = ModeFor(mods);
         SetSelection(SelectionMask.Combine(_selection, found, mode),
-            $"Magic Wand ({(global ? "global" : "contiguous")}, {mode}): {found.CountPixels():N0} pixels in {sw.ElapsedMilliseconds} ms");
+            $"Magic Wand ({(global ? "global" : "contiguous")}, {mode}): {found.CountPixels():N0} pixels in {sw.ElapsedMilliseconds} ms", "Magic Wand");
     }
 
     // ---------------- Paint Bucket ----------------
@@ -139,7 +153,7 @@ public partial class MainWindowViewModel
         Overlay = null;
         if (pts.Count < 3) { CanvasInvalidated?.Invoke(); return; }
         var shape = SelectionMask.FromPolygon(pts, DocWidth, DocHeight);
-        SetSelection(SelectionMask.Combine(_selection, shape, _lassoMode));
+        SetSelection(SelectionMask.Combine(_selection, shape, _lassoMode), name: "Lasso");
     }
 
     private void UpdateLassoOverlay()
@@ -152,6 +166,12 @@ public partial class MainWindowViewModel
     }
 
     // ---------------- Line / Curve ----------------
+    // The line is written to the layer as soon as the mouse is released (one undo step), so Ctrl+Z
+    // removes it at once. Its handles stay on screen: dragging one takes the line back off the
+    // layer, shows the preview, and writes it again on release. Nothing needs Enter.
+
+    private int JointCount => Math.Clamp((int)Math.Round(LineJoints), 0, 12);
+    private bool Curvy => LineTypeIndex == 0;
 
     private void LineDown(double x, double y, bool right)
     {
@@ -159,105 +179,166 @@ public partial class MainWindowViewModel
         if (_line != null)
         {
             for (var i = 0; i < _line.Count; i++)
-                if (SKPoint.Distance(p, _line[i]) * ViewScale <= 8) { _dragHandle = i; return; }
-            CommitLine(); // clicked away from the handles: finish this line, start a new one
+                if (SKPoint.Distance(p, _line[i]) * ViewScale <= 8)
+                {
+                    TakeLineOff();
+                    _dragHandle = i;
+                    UpdateLineOverlay(preview: true);
+                    return;
+                }
+            DropLineHandles(); // clicked away from the handles: keep that line, start a new one
         }
         if (LayerLocked()) return;
         _lineSecondary = right;
-        _line = LineTypeIndex == 1 ? [p, p, p, p] : [p, p];
-        _dragHandle = _line.Count - 1;
+        _line = [p, p];
+        _dragHandle = 1;
         _lineCreating = true;
-        UpdateLineOverlay();
+        UpdateLineOverlay(preview: true);
     }
 
     private void LineDrag(double x, double y)
     {
         if (_line == null || _dragHandle < 0) return;
         var p = new SKPoint((float)x, (float)y);
-        _line[_dragHandle] = p;
-        if (_lineCreating && _line.Count == 4)
+        if (_lineCreating)
         {
-            // While first dragging a curve, keep the two inner handles at 1/3 and 2/3 of the line.
-            var a = _line[0];
-            _line[1] = new SKPoint(a.X + (p.X - a.X) / 3, a.Y + (p.Y - a.Y) / 3);
-            _line[2] = new SKPoint(a.X + (p.X - a.X) * 2 / 3, a.Y + (p.Y - a.Y) * 2 / 3);
+            // While first dragging, the joints sit evenly along the straight line.
+            _line = PaintEngine.Resample([_line[0], p], JointCount + 2);
         }
-        UpdateLineOverlay();
+        else _line[_dragHandle] = p;
+        UpdateLineOverlay(preview: true);
     }
 
     private void LineUp()
     {
-        if (_line != null && _lineCreating && SKPoint.Distance(_line[0], _line[^1]) < 0.5)
-        {
-            _line = null; // a click without a drag draws nothing
-            UpdateLineOverlay();
-        }
+        if (_line == null) return;
+        var wasCreating = _lineCreating;
         _dragHandle = -1;
         _lineCreating = false;
-        if (_line != null) StatusMessage = "Drag the handles to adjust; press Enter (or click elsewhere) to finish, Esc to cancel";
+        if (wasCreating && SKPoint.Distance(_line[0], _line[^1]) < 0.5)
+        {
+            _line = null; // a click without a drag draws nothing
+            UpdateLineOverlay(preview: false);
+            return;
+        }
+        PutLineOn();
+        StatusMessage += ". Drag a handle to reshape it; Ctrl+Z removes it";
     }
 
-    private void UpdateLineOverlay()
+    /// <summary>Writes the line into the layer as one undo step.</summary>
+    private void PutLineOn()
+    {
+        if (_line == null) return;
+        var pts = PaintEngine.CurvePoints(_line, Curvy);
+        var color = _lineSecondary ? SecondaryColor : PrimaryColor;
+        var session = new TileEditSession(Document.Layer);
+        var stroke = new Stroke(Document.Layer,
+            new StrokeSettings(Math.Max(1, (int)LineSize), false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
+            session, pts[0].X, pts[0].Y);
+        foreach (var p in pts.Skip(1)) stroke.LineTo(p.X, p.Y);
+        _lineCmd = PushEdit(session, "Line");
+        if (LineStyleIndex == 1) StatusMessage += ". Multi-color dashes arrive in Phase 2, drawn solid for now";
+        UpdateLineOverlay(preview: false);
+    }
+
+    /// <summary>Takes the line just drawn back off the layer (only if it is still the last step).</summary>
+    private void TakeLineOff()
+    {
+        if (_lineCmd != null && Document.History.Last == _lineCmd) Document.History.Undo();
+        _lineCmd = null;
+        CanvasInvalidated?.Invoke();
+    }
+
+    /// <summary>Re-draws the pending line after its options change (joints, bends, size, opacity...).</summary>
+    private void RefreshPendingLine(bool resample)
+    {
+        if (_line == null || _dragHandle >= 0 || SelectedTool.Kind != ToolKind.Line) return;
+        TakeLineOff();
+        if (resample) _line = PaintEngine.Resample(PaintEngine.CurvePoints(_line, Curvy), JointCount + 2);
+        PutLineOn();
+    }
+
+    partial void OnLineJointsChanged(double value) => RefreshPendingLine(resample: true);
+    partial void OnLineTypeIndexChanged(int value) => RefreshPendingLine(resample: false);
+    partial void OnLineSizeChanged(double value) => RefreshPendingLine(resample: false);
+    partial void OnLineStyleIndexChanged(int value) => RefreshPendingLine(resample: false);
+
+    /// <summary>Forget the handles; the line stays on the layer.</summary>
+    private void DropLineHandles()
+    {
+        _line = null;
+        _lineCmd = null;
+        _dragHandle = -1;
+        Overlay = null;
+        CanvasInvalidated?.Invoke();
+    }
+
+    private void UpdateLineOverlay(bool preview)
     {
         if (_line == null) { Overlay = null; CanvasInvalidated?.Invoke(); return; }
-        var path = new SKPath();
-        path.MoveTo(_line[0]);
-        if (_line.Count == 4) path.CubicTo(_line[1], _line[2], _line[3]);
-        else path.LineTo(_line[1]);
+        SKPath? path = null;
+        if (preview)
+        {
+            var pts = PaintEngine.CurvePoints(_line, Curvy);
+            path = new SKPath();
+            path.AddPoly(pts.ToArray(), close: false);
+        }
         Overlay = new ToolOverlay
         {
             Stroke = path,
             StrokeColor = ToSk(_lineSecondary ? SecondaryColor : PrimaryColor).WithAlpha((byte)Math.Round(255 * ToolOpacity / 100.0)),
-            StrokeWidth = (float)LineSize,
+            StrokeWidth = Math.Max(1, (int)LineSize),
             StrokeAntialias = !HardEdge,
             Handles = _line.ToArray(),
         };
         CanvasInvalidated?.Invoke();
     }
 
-    /// <summary>Writes the pending line / curve into the layer as one undo step.</summary>
-    private void CommitLine()
-    {
-        if (_line == null) return;
-        var pts = PaintEngine.CurvePoints(_line);
-        _line = null;
-        _dragHandle = -1;
-        Overlay = null;
-        var color = _lineSecondary ? SecondaryColor : PrimaryColor;
-        var session = new TileEditSession(Document.Layer);
-        var stroke = new Stroke(Document.Layer,
-            new StrokeSettings((int)LineSize, false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
-            session, pts[0].X, pts[0].Y);
-        foreach (var p in pts.Skip(1)) stroke.LineTo(p.X, p.Y);
-        PushEdit(session, LineTypeIndex == 1 ? "Curve" : "Line");
-        if (LineStyleIndex == 1) StatusMessage += ". Multi-color dashes arrive in Phase 2, drawn solid for now";
-    }
+    // ---------------- Enter / Escape / Ctrl+Z ----------------
 
-    // ---------------- Enter / Escape ----------------
-
-    /// <summary>Enter: finish the pending line or close the polygon lasso.</summary>
+    /// <summary>Enter: close the polygon lasso, or let go of the line handles.</summary>
     public void CommitPending()
     {
-        if (_line != null) CommitLine();
-        else if (_lasso != null) FinishLasso();
+        if (_lasso != null) FinishLasso();
+        else if (_line != null) DropLineHandles();
     }
 
-    /// <summary>Escape: drop the pending line or lasso without changing anything.</summary>
+    /// <summary>Escape: drop the lasso being drawn, or remove the line just drawn.</summary>
     public void CancelPending()
     {
-        if (_line == null && _lasso == null) return;
-        _line = null;
-        _lasso = null;
-        _dragHandle = -1;
-        Overlay = null;
-        StatusMessage = "Cancelled";
-        CanvasInvalidated?.Invoke();
+        if (_lasso != null)
+        {
+            _lasso = null;
+            Overlay = null;
+            StatusMessage = "Lasso cancelled";
+            CanvasInvalidated?.Invoke();
+        }
+        else if (_line != null)
+        {
+            TakeLineOff();
+            DropLineHandles();
+            AfterEdit("Line removed");
+        }
     }
 
-    /// <summary>Called when the tool changes: Paint.NET finishes a pending line rather than losing it.</summary>
+    /// <summary>Before undo / redo: the line handles go away (the line itself is a normal undo step).</summary>
+    private void DropPending()
+    {
+        if (_line != null) DropLineHandles();
+    }
+
+    /// <summary>Ctrl+Z while a polygon lasso is being drawn removes just that lasso.</summary>
+    private bool CancelLassoInProgress()
+    {
+        if (_lasso == null) return false;
+        CancelPending();
+        return true;
+    }
+
+    /// <summary>Called when the tool changes.</summary>
     private void OnToolSwitchedAway()
     {
-        CommitLine();
+        if (_line != null) DropLineHandles();
         if (_lasso != null) { _lasso = null; Overlay = null; CanvasInvalidated?.Invoke(); }
     }
 }

@@ -125,7 +125,8 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private int _lassoTypeIndex;
     [ObservableProperty] private int _sampleIndex;
     [ObservableProperty] private bool _switchBack = true;
-    [ObservableProperty] private int _lineTypeIndex;
+    [ObservableProperty] private int _lineTypeIndex; // 0 = Curvy, 1 = Sharp
+    [ObservableProperty] private double _lineJoints = 3;
     [ObservableProperty] private int _lineStyleIndex;
     [ObservableProperty] private int _samplingIndex;
     [ObservableProperty] private bool _lockAspect = true;

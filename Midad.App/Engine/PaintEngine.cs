@@ -186,27 +186,52 @@ public static class PaintEngine
         }
     }
 
-    /// <summary>Points along a cubic Bezier (or a straight line when given 2 points), about every half pixel.</summary>
-    public static List<SKPoint> CurvePoints(IReadOnlyList<SKPoint> p)
+    /// <summary>
+    /// The path a line with joints follows. Sharp: straight segments between the handles.
+    /// Curvy: a smooth Catmull-Rom curve through every handle, sampled about every half pixel.
+    /// </summary>
+    public static List<SKPoint> CurvePoints(IReadOnlyList<SKPoint> p, bool curvy = true)
     {
-        var list = new List<SKPoint>();
-        if (p.Count == 2)
+        if (!curvy || p.Count <= 2) return [.. p];
+        var list = new List<SKPoint> { p[0] };
+        for (var i = 0; i + 1 < p.Count; i++)
         {
-            list.Add(p[0]);
-            list.Add(p[1]);
-            return list;
-        }
-        var approxLen = SKPoint.Distance(p[0], p[1]) + SKPoint.Distance(p[1], p[2]) + SKPoint.Distance(p[2], p[3]);
-        var n = Math.Max(2, (int)Math.Ceiling(approxLen * 2));
-        for (var i = 0; i <= n; i++)
-        {
-            var t = (float)i / n;
-            var u = 1 - t;
-            list.Add(new SKPoint(
-                u * u * u * p[0].X + 3 * u * u * t * p[1].X + 3 * u * t * t * p[2].X + t * t * t * p[3].X,
-                u * u * u * p[0].Y + 3 * u * u * t * p[1].Y + 3 * u * t * t * p[2].Y + t * t * t * p[3].Y));
+            var p1 = p[i];
+            var p2 = p[i + 1];
+            var p0 = i > 0 ? p[i - 1] : p1;
+            var p3 = i + 2 < p.Count ? p[i + 2] : p2;
+            var n = Math.Max(1, (int)Math.Ceiling(SKPoint.Distance(p1, p2) * 2));
+            for (var k = 1; k <= n; k++)
+            {
+                var t = (float)k / n;
+                float t2 = t * t, t3 = t2 * t;
+                list.Add(new SKPoint(
+                    0.5f * (2 * p1.X + (-p0.X + p2.X) * t + (2 * p0.X - 5 * p1.X + 4 * p2.X - p3.X) * t2 + (-p0.X + 3 * p1.X - 3 * p2.X + p3.X) * t3),
+                    0.5f * (2 * p1.Y + (-p0.Y + p2.Y) * t + (2 * p0.Y - 5 * p1.Y + 4 * p2.Y - p3.Y) * t2 + (-p0.Y + 3 * p1.Y - 3 * p2.Y + p3.Y) * t3)));
+            }
         }
         return list;
+    }
+
+    /// <summary>count points spread evenly (by length) along a polyline.</summary>
+    public static List<SKPoint> Resample(IReadOnlyList<SKPoint> path, int count)
+    {
+        var cum = new double[path.Count];
+        for (var i = 1; i < path.Count; i++) cum[i] = cum[i - 1] + SKPoint.Distance(path[i - 1], path[i]);
+        var total = cum[^1];
+        var result = new List<SKPoint>(count);
+        var seg = 1;
+        for (var k = 0; k < count; k++)
+        {
+            var d = count == 1 ? 0 : total * k / (count - 1);
+            while (seg < path.Count - 1 && cum[seg] < d) seg++;
+            var len = cum[seg] - cum[seg - 1];
+            var t = len <= 0 ? 0 : (float)((d - cum[seg - 1]) / len);
+            var a = path[seg - 1];
+            var b = path[Math.Min(seg, path.Count - 1)];
+            result.Add(new SKPoint(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t));
+        }
+        return result;
     }
 
     /// <summary>Reads the straight (non-premultiplied) colour of one map pixel.</summary>

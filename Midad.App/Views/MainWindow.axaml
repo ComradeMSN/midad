@@ -122,15 +122,23 @@
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowSelMode}">
               <TextBlock Classes="lbl" Text="Mode" />
-              <ComboBox Classes="compact" Width="88" SelectedIndex="{Binding SelModeIndex}">
-                <ComboBoxItem Content="Replace" /><ComboBoxItem Content="Add" /><ComboBoxItem Content="Subtract" /><ComboBoxItem Content="Intersect" />
-              </ComboBox>
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="selmode" Content="Replace" Padding="7,0" ToolTip.Tip="Replace the selection" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                <RadioButton Classes="seg" GroupName="selmode" Content="Add" Padding="7,0" ToolTip.Tip="Add to the selection (Ctrl+click)" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+                <RadioButton Classes="seg" GroupName="selmode" Content="Subtract" Padding="7,0" ToolTip.Tip="Subtract from the selection (Alt+click)" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}" />
+                <RadioButton Classes="seg" GroupName="selmode" Content="Intersect" Padding="7,0" ToolTip.Tip="Keep only the overlap" IsChecked="{Binding SelModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=3}" />
+              </StackPanel>
+              </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLassoType}">
               <TextBlock Classes="lbl" Text="Type" />
-              <ComboBox Classes="compact" Width="88" SelectedIndex="{Binding LassoTypeIndex}">
-                <ComboBoxItem Content="Freehand" /><ComboBoxItem Content="Polygon" />
-              </ComboBox>
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="lassotype" Content="Freehand" Padding="7,0" IsChecked="{Binding LassoTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                <RadioButton Classes="seg" GroupName="lassotype" Content="Polygon" Padding="7,0" IsChecked="{Binding LassoTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+              </StackPanel>
+              </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowOpacity}">
               <TextBlock Classes="lbl" Text="Opacity" />
@@ -170,10 +178,15 @@
               <CheckBox Classes="compact" Content="Switch Back After Pick" IsChecked="{Binding SwitchBack}" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLineType}">
-              <TextBlock Classes="lbl" Text="Type" />
-              <ComboBox Classes="compact" Width="112" SelectedIndex="{Binding LineTypeIndex}">
-                <ComboBoxItem Content="Line" /><ComboBoxItem Content="4-Point Bezier" />
-              </ComboBox>
+              <TextBlock Classes="lbl" Text="Joints" />
+              <c:NumericStepper Width="48" Minimum="0" Maximum="12" Value="{Binding LineJoints}" ToolTip.Tip="Extra bend points between the two ends" />
+              <TextBlock Classes="lbl" Text="Bends" Margin="6,0,4,0" />
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="linebend" Content="Curvy" Padding="7,0" ToolTip.Tip="Smooth curve through the joints" IsChecked="{Binding LineTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                <RadioButton Classes="seg" GroupName="linebend" Content="Sharp" Padding="7,0" ToolTip.Tip="Straight segments with sharp corners at the joints" IsChecked="{Binding LineTypeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+              </StackPanel>
+              </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLineStyle}">
               <TextBlock Classes="lbl" Text="Style" />

@@ -15,6 +15,7 @@ public partial class MainWindow : Window
         // Tunnel so tool shortcuts work even when a child control has focus.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
         Loaded += (_, _) => ReassertSelection();
         MapCanvas.CursorMoved += p => Vm?.UpdateCursor(p?.X, p?.Y);
         DataContextChanged += (_, _) =>
@@ -23,6 +24,17 @@ public partial class MainWindow : Window
             vm.FitRequested += () => MapCanvas.FitToScreen();
             vm.ActualSizeRequested += () => MapCanvas.ActualSize();
         };
+    }
+
+    /// <summary>Mouse side buttons: Back = Undo, Forward = Redo (anywhere in the window).</summary>
+    private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        switch (e.GetCurrentPoint(this).Properties.PointerUpdateKind)
+        {
+            case PointerUpdateKind.XButton1Pressed: vm.UndoCommand.Execute(null); e.Handled = true; break;
+            case PointerUpdateKind.XButton2Pressed: vm.RedoCommand.Execute(null); e.Handled = true; break;
+        }
     }
 
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)

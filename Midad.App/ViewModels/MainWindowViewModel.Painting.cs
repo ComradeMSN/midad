@@ -143,6 +143,9 @@ public partial class MainWindowViewModel : ICanvasToolHost
     private void Undo()
     {
         if (_stroke != null) return;
+        // A lasso being drawn goes away on its own; the line just drawn is the last undo step.
+        if (CancelLassoInProgress()) return;
+        DropPending();
         var cmd = Document.History.Undo();
         AfterEdit(cmd == null ? "Nothing to undo" : $"Undo: {cmd.Name}");
     }
@@ -151,6 +154,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     private void Redo()
     {
         if (_stroke != null) return;
+        DropPending();
         var cmd = Document.History.Redo();
         AfterEdit(cmd == null ? "Nothing to redo" : $"Redo: {cmd.Name}");
     }

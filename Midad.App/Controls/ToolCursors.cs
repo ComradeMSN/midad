@@ -13,14 +13,15 @@ namespace Midad.Controls;
 /// </summary>
 public static class ToolCursors
 {
-    private static readonly Dictionary<(ToolKind, double), Cursor> Cache = new();
+    private static readonly Dictionary<(ToolKind, double, bool), Cursor> Cache = new();
 
-    public static Cursor For(ToolKind kind, double scale)
+    /// <summary>iconOnly: no crosshair (Brush / Eraser, whose size outline the canvas draws).</summary>
+    public static Cursor For(ToolKind kind, double scale, bool iconOnly = false)
     {
         scale = Math.Clamp(Math.Round(scale * 4) / 4, 1, 3);
-        if (Cache.TryGetValue((kind, scale), out var c)) return c;
-        c = Build(IconFor(kind), scale);
-        Cache[(kind, scale)] = c;
+        if (Cache.TryGetValue((kind, scale, iconOnly), out var c)) return c;
+        c = Build(IconFor(kind), scale, iconOnly);
+        Cache[(kind, scale, iconOnly)] = c;
         return c;
     }
 
@@ -38,7 +39,7 @@ public static class ToolCursors
         _ => Icons.Flag,
     };
 
-    private static Cursor Build(Geometry icon, double scale)
+    private static Cursor Build(Geometry icon, double scale, bool iconOnly)
     {
         const int logical = 32;
         const double hot = 6.5; // crosshair centre, in logical pixels
@@ -52,7 +53,7 @@ public static class ToolCursors
             var iconInk = new Pen(Brushes.Black, 1.3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
             // Crosshair with an open centre so the exact pixel stays visible.
-            foreach (var pen in new[] { halo, ink })
+            foreach (var pen in iconOnly ? [] : new[] { halo, ink })
             {
                 ctx.DrawLine(pen, new Point(hot, 0.5), new Point(hot, hot - 2));
                 ctx.DrawLine(pen, new Point(hot, hot + 2), new Point(hot, 12.5));

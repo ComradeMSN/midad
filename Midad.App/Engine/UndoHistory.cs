@@ -36,8 +36,24 @@ public sealed class TileEditSession(TileBuffer buffer)
     }
 }
 
+/// <summary>One undo step of any kind (pixels, selection).</summary>
+public interface IUndoCommand
+{
+    string Name { get; }
+    void Undo();
+    void Redo();
+}
+
+/// <summary>A selection change: Ctrl+Z brings back the previous selection (like Paint.NET).</summary>
+public sealed class SelectionCommand(string name, SelectionMask? before, SelectionMask? after, Action<SelectionMask?> apply) : IUndoCommand
+{
+    public string Name { get; } = name;
+    public void Undo() => apply(before);
+    public void Redo() => apply(after);
+}
+
 /// <summary>One undo step: the before and after bytes of only the tiles that changed.</summary>
-public sealed class TileDiffCommand(string name, TileBuffer buffer, Dictionary<(int tx, int ty), (byte[]? before, byte[]? after)> diffs)
+public sealed class TileDiffCommand(string name, TileBuffer buffer, Dictionary<(int tx, int ty), (byte[]? before, byte[]? after)> diffs) : IUndoCommand
 {
     public string Name { get; } = name;
     public int TileCount => diffs.Count;
@@ -57,20 +73,23 @@ public sealed class TileDiffCommand(string name, TileBuffer buffer, Dictionary<(
 public sealed class UndoHistory
 {
     public const int MaxSteps = 50;
-    private readonly LinkedList<TileDiffCommand> _undo = new();
-    private readonly Stack<TileDiffCommand> _redo = new();
+    private readonly LinkedList<IUndoCommand> _undo = new();
+    private readonly Stack<IUndoCommand> _redo = new();
 
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
-    public void Push(TileDiffCommand cmd)
+    /// <summary>The step Ctrl+Z would undo next.</summary>
+    public IUndoCommand? Last => _undo.Last?.Value;
+
+    public void Push(IUndoCommand cmd)
     {
         _undo.AddLast(cmd);
         if (_undo.Count > MaxSteps) _undo.RemoveFirst();
         _redo.Clear();
     }
 
-    public TileDiffCommand? Undo()
+    public IUndoCommand? Undo()
     {
         if (_undo.Last is not { } node) return null;
         _undo.RemoveLast();
@@ -79,7 +98,7 @@ public sealed class UndoHistory
         return node.Value;
     }
 
-    public TileDiffCommand? Redo()
+    public IUndoCommand? Redo()
     {
         if (!_redo.TryPop(out var cmd)) return null;
         cmd.Redo();
