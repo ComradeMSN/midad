@@ -68,7 +68,7 @@ A single uncompressed 24K RGBA layer requires ~1.15 GB RAM and exceeds standard 
    - Overlapping filled Primary (`#000000`) and Secondary (`#ABA194`) squares + crisp vector `Swap (X)` button.
    - **Default Swatches (`18×18px` squares):** Pure Black (`#000000`), Frontline Red (`#FF0000`), Base Land/Background (`#ABA194`), Ocean Slate (`#34587C`), White (`#FFFFFF`), Forest Green (`#4A6B4E`), Imperial Gold (`#D4AF37`). No pre-loaded country palette!
    - **Auto-Learned Nation Swatches:** When placing a Flag or State Label over a filled territory color (with `Auto-Learn Nation Swatch` enabled), automatically register a sleek clickable swatch chip (`[Color Box] [Mini Flag] Name`, e.g., `USSR`) below the default swatches for 1-click reuse.
-   - Compact `R / G / B / A` thin sliders (`Height="24"`) + `42px` `0–255` numeric boxes + `Hex` box (supports 6-digit RGB & 8-digit ARGB).
+   - Compact `R / G / B / A` gradient channel bars (`Controls/ChannelSlider.cs`, 20px tall, drawn inside their own bounds; the user rejected Fluent2 `Slider` here because its thumbs overlapped the rows and number boxes) + `42px` `0–255` numeric boxes + `Hex` box (supports 6-digit RGB & 8-digit ARGB).
 
 ### 3.3 Center Canvas & Bottom Status Bar
 - `#2B2B2B` workspace backdrop framing the map sheet with a subtle drop shadow and transparency checkerboard underneath (`MapCanvasControl`).
@@ -184,10 +184,10 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 
 ## 7. Current Repository State & Phased Roadmap
 
-### Existing Files in `Midad.App/` (Step 1.1 built 2026-12-16; `Engine/` and `MapCanvasControl` arrive in Step 1.2)
+### Existing Files in `Midad.App/` (Steps 1.1 and 1.2 built 2026-12-16)
 - `Midad.App.csproj` (`.NET 11.0`, `Avalonia 12.2.0`, `Avalonia.Themes.Fluent2 12.2.0`, `CommunityToolkit.Mvvm 8.4.2`)
 - `App.axaml` / `App.axaml.cs` (Dark mode + `<Fluent2Theme />` + explicit `DataContext`)
-- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/MapCanvasControl.cs`
+- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/ChannelSlider.cs`, `Controls/MapCanvasControl.cs`
 - `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`
 - `Models/Icons.cs`, `Models/ToolItem.cs`, `Models/SwatchItem.cs`, `Models/LayerNode.cs`
 - `ViewModels/MainWindowViewModel.cs`, `ViewModels/ViewModelBase.cs`
@@ -196,7 +196,7 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 ### Development Roadmap (Build Strictly One Milestone at a Time)
 - **Phase 1 — Core 24K Tiled Engine & Paint.NET Shell:**
   - [x] **Step 1.1:** Avalonia 12.2 Dark UI (`Tools` above `Colors`, Dynamic Tool Options, GIMP Layer Dock, `Fluent2Theme`, zero emojis, zero `--` in XML comments).
-  - [ ] **Step 1.2:** Sparse `512×512` `TileBuffer`, `MapCanvasControl` viewport zoom/pan, pixel grid (`>=400%`), Paint.NET shortcuts (`W`=Magic Wand, `S`=Lasso).
+  - [x] **Step 1.2:** Sparse `512×512` `TileBuffer`, `MapCanvasControl` viewport zoom/pan, pixel grid (`>=400%`), Paint.NET shortcuts (`W`=Magic Wand, `S`=Lasso).
   - [ ] **Step 1.3–1.4:** `UndoHistory` (`512×512` tile-diff Undo/Redo), Hard Brush (`B`), Eraser (`E`), Color Picker (`K` + `Ctrl+Click`), Border-Lock, brush cursor outline.
   - [ ] **Step 1.5:** 4-Point Line/Bezier Curve (`L`), Magic Wand (`W`) & Lasso (`S`) with animated marching-ants Selection Mask, Border-Locked Bucket (`F`) with **`Gap Jump`** (`0–20px`, default `1px`) & `Shift+Click` Global replacement.
   - [ ] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.

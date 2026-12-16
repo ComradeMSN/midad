@@ -257,18 +257,19 @@
           <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="6,4,6,6">
             <StackPanel>
               <TextBlock Text="Tools" Classes="lbl" Margin="0,0,0,4" />
-              <ListBox Classes="tools" ItemsSource="{Binding Tools}" SelectedItem="{Binding SelectedTool}" Background="Transparent" HorizontalAlignment="Left">
-                <ListBox.ItemsPanel>
+              <ItemsControl ItemsSource="{Binding Tools}" HorizontalAlignment="Left">
+                <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate><UniformGrid Columns="5" Rows="2" /></ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Panel Background="Transparent" Width="30" Height="30" ToolTip.Tip="{Binding Tip}">
+                    <ToggleButton Classes="flat tool" IsChecked="{Binding IsSelected, Mode=OneWay}" ToolTip.Tip="{Binding Tip}"
+                                  Command="{Binding $parent[ItemsControl].DataContext.SelectToolCommand}" CommandParameter="{Binding}">
                       <Path Classes="icon" Data="{Binding Icon}" />
-                    </Panel>
+                    </ToggleButton>
                   </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
 
@@ -308,39 +309,29 @@
               </ItemsControl>
               <TextBlock FontSize="11" Foreground="#6E6E6E" TextWrapping="Wrap" Text="Nation swatches appear here when you place flags or state labels (Phase 3)." IsVisible="{Binding !NationSwatches.Count}" />
 
-              <Grid ColumnDefinitions="14,*,42" RowDefinitions="24,24,24,24,26">
+              <Grid ColumnDefinitions="16,*,42" RowDefinitions="26,26,26,26,28">
                 <TextBlock Grid.Row="0" Classes="lbl" Text="R" />
-                <Slider Grid.Row="0" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditR}" Margin="0,0,4,0" />
+                <c:ChannelSlider Grid.Row="0" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditR}" StartColor="{Binding RStart}" EndColor="{Binding REnd}" />
                 <TextBox Grid.Row="0" Grid.Column="2" Classes="num" Text="{Binding EditR, StringFormat='0'}" />
                 <TextBlock Grid.Row="1" Classes="lbl" Text="G" />
-                <Slider Grid.Row="1" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditG}" Margin="0,0,4,0" />
+                <c:ChannelSlider Grid.Row="1" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditG}" StartColor="{Binding GStart}" EndColor="{Binding GEnd}" />
                 <TextBox Grid.Row="1" Grid.Column="2" Classes="num" Text="{Binding EditG, StringFormat='0'}" />
                 <TextBlock Grid.Row="2" Classes="lbl" Text="B" />
-                <Slider Grid.Row="2" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditB}" Margin="0,0,4,0" />
+                <c:ChannelSlider Grid.Row="2" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditB}" StartColor="{Binding BStart}" EndColor="{Binding BEnd}" />
                 <TextBox Grid.Row="2" Grid.Column="2" Classes="num" Text="{Binding EditB, StringFormat='0'}" />
                 <TextBlock Grid.Row="3" Classes="lbl" Text="A" />
-                <Slider Grid.Row="3" Grid.Column="1" Classes="thin" Minimum="0" Maximum="255" Value="{Binding EditA}" Margin="0,0,4,0" />
+                <c:ChannelSlider Grid.Row="3" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditA}" StartColor="{Binding AStart}" EndColor="{Binding AEnd}" />
                 <TextBox Grid.Row="3" Grid.Column="2" Classes="num" Text="{Binding EditA, StringFormat='0'}" />
                 <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Classes="lbl" Text="Hex" HorizontalAlignment="Left" />
-                <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Classes="num" Margin="30,2,0,0" Text="{Binding HexText}" KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" />
+                <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Classes="num" Margin="30,4,0,0" Text="{Binding HexText}" KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" />
               </Grid>
             </StackPanel>
           </Border>
         </StackPanel>
       </Border>
 
-      <!-- Center: workspace and map sheet placeholder (real canvas engine in Step 1.2) -->
-      <Panel Grid.Column="1" Background="{StaticResource WorkspaceBrush}" ClipToBounds="True">
-        <Viewbox Margin="40" Stretch="Uniform">
-          <Border Width="1600" Height="800" Background="{StaticResource CheckerBrush}" BoxShadow="0 4 18 0 #A0000000">
-            <Border Background="#34587C">
-              <Path Fill="#ABA194" Stroke="#000000" StrokeThickness="3"
-                    Data="M520,120 L640,90 L760,140 L820,110 L930,150 L1010,120 L1120,170 L1180,260 L1140,330 L1210,400 L1150,480 L1060,500 L1000,600 L900,620 L860,560 L780,590 L700,540 L640,600 L560,560 L520,470 L450,430 L470,340 L420,280 L470,200 Z M300,420 L360,380 L400,430 L360,480 L310,470 Z" />
-            </Border>
-          </Border>
-        </Viewbox>
-        <TextBlock Text="Map canvas engine (tiles, zoom, pan) arrives in Step 1.2" Foreground="#7A7A7A" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" />
-      </Panel>
+      <!-- Center: tiled map canvas -->
+      <c:MapCanvasControl Grid.Column="1" Name="MapCanvas" Document="{Binding Document}" Zoom="{Binding Zoom, Mode=TwoWay}" />
 
       <!-- Right dock: GIMP-style layer panel -->
       <Border Grid.Column="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
@@ -438,7 +429,7 @@
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock Text="{Binding StatusMessage}" MinWidth="260" />
           <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />
-          <TextBlock Text="{Binding DocSizeText}" />
+          <TextBlock Text="{Binding DocSizeText}" ToolTip.Tip="{Binding MemoryText}" />
           <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />
           <TextBlock Text="{Binding CursorText}" MinWidth="120" />
           <Rectangle Width="1" Height="14" Fill="{StaticResource EdgeBrush}" Margin="8,0" />

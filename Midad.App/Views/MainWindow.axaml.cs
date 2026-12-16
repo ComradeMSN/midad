@@ -14,7 +14,20 @@ public partial class MainWindow : Window
         InitializeComponent();
         // Tunnel so tool shortcuts work even when a child control has focus.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
         Loaded += (_, _) => ReassertSelection();
+        MapCanvas.CursorMoved += p => Vm?.UpdateCursor(p?.X, p?.Y);
+        DataContextChanged += (_, _) =>
+        {
+            if (Vm is not { } vm) return;
+            vm.FitRequested += () => MapCanvas.FitToScreen();
+            vm.ActualSizeRequested += () => MapCanvas.ActualSize();
+        };
+    }
+
+    private void OnWindowKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Space) MapCanvas.SpaceHeld = false;
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
@@ -54,6 +67,7 @@ public partial class MainWindow : Window
 
         switch (e.Key)
         {
+            case Key.Space: MapCanvas.SpaceHeld = true; break;
             case Key.B: vm.SelectToolByKey("B"); break;
             case Key.E: vm.SelectToolByKey("E"); break;
             case Key.F: vm.SelectToolByKey("F"); break;

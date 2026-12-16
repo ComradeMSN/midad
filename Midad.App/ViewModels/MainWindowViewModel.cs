@@ -4,6 +4,7 @@ using System.Globalization;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Midad.Engine;
 using Midad.Models;
 
 namespace Midad.ViewModels;
@@ -41,6 +42,8 @@ public partial class MainWindowViewModel : ViewModelBase
             new(ToolKind.Flag, "Flag Library", "G", Icons.Flag),
         };
         _selectedTool = Tools[0];
+        Tools[0].IsSelected = true;
+        Document = CanvasDocument.CreateDemo(16000, 8000);
 
         Swatches = new ObservableCollection<SwatchItem>
         {
@@ -65,8 +68,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty] private ToolItem _selectedTool;
 
+    [RelayCommand]
+    private void SelectTool(ToolItem t) => SelectedTool = t;
+
     partial void OnSelectedToolChanged(ToolItem value)
     {
+        foreach (var t in Tools) t.IsSelected = t == value;
         foreach (var name in AllOptionNames) OnPropertyChanged("Show" + name);
         OnPropertyChanged(nameof(SizeMax));
         OnPropertyChanged(nameof(ActiveSize));
@@ -189,10 +196,27 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _hexText = "000000";
     private bool _syncing;
 
-    partial void OnEditRChanged(double value) => ApplyEditor();
-    partial void OnEditGChanged(double value) => ApplyEditor();
-    partial void OnEditBChanged(double value) => ApplyEditor();
-    partial void OnEditAChanged(double value) => ApplyEditor();
+    partial void OnEditRChanged(double value) { ApplyEditor(); RaiseGradients(); }
+    partial void OnEditGChanged(double value) { ApplyEditor(); RaiseGradients(); }
+    partial void OnEditBChanged(double value) { ApplyEditor(); RaiseGradients(); }
+    partial void OnEditAChanged(double value) { ApplyEditor(); RaiseGradients(); }
+
+    // Gradient ends for each channel bar: the current color with that channel at 0 and at 255.
+    private static byte Cb(double v) => (byte)Math.Clamp(Math.Round(v), 0, 255);
+    public Color RStart => Color.FromRgb(0, Cb(EditG), Cb(EditB));
+    public Color REnd => Color.FromRgb(255, Cb(EditG), Cb(EditB));
+    public Color GStart => Color.FromRgb(Cb(EditR), 0, Cb(EditB));
+    public Color GEnd => Color.FromRgb(Cb(EditR), 255, Cb(EditB));
+    public Color BStart => Color.FromRgb(Cb(EditR), Cb(EditG), 0);
+    public Color BEnd => Color.FromRgb(Cb(EditR), Cb(EditG), 255);
+    public Color AStart => Color.FromArgb(0, Cb(EditR), Cb(EditG), Cb(EditB));
+    public Color AEnd => Color.FromArgb(255, Cb(EditR), Cb(EditG), Cb(EditB));
+
+    private void RaiseGradients()
+    {
+        foreach (var n in new[] { nameof(RStart), nameof(REnd), nameof(GStart), nameof(GEnd), nameof(BStart), nameof(BEnd), nameof(AStart), nameof(AEnd) })
+            OnPropertyChanged(n);
+    }
     partial void OnPrimaryColorChanged(Color value) { if (EditingPrimary) SyncEditorFromColor(); }
     partial void OnSecondaryColorChanged(Color value) { if (!EditingPrimary) SyncEditorFromColor(); }
     partial void OnEditingPrimaryChanged(bool value) => SyncEditorFromColor();
@@ -254,35 +278,43 @@ public partial class MainWindowViewModel : ViewModelBase
 
     // ---------------- Document / canvas ----------------
 
-    public int DocWidth => 16000;
-    public int DocHeight => 8000;
+    public CanvasDocument Document { get; }
+    public int DocWidth => Document.Width;
+    public int DocHeight => Document.Height;
+    public string MemoryText => $"{Document.Layer.TileCount} of {Document.Layer.TilesX * Document.Layer.TilesY} tiles, {Document.Layer.AllocatedBytes / (1024 * 1024)} MB";
+
+    /// <summary>Raised for view commands the canvas control must carry out itself.</summary>
+    public event Action? FitRequested;
+    public event Action? ActualSizeRequested;
     public string DocSizeText => $"{DocWidth} x {DocHeight}";
     public string DocTitle => "Europe_1945.midad";
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ZoomText))] private double _zoom = 100;
-    public string ZoomText => $"{Zoom:0}%";
+    public string ZoomText => Zoom < 10 ? $"{Zoom:0.#}%" : $"{Zoom:0}%";
     [ObservableProperty] private string _cursorText = "X: -, Y: -";
     [ObservableProperty] private string _statusMessage = "Ready";
 
     partial void OnZoomChanged(double value)
     {
-        var clamped = Math.Clamp(Math.Round(value), 5, 1600);
+        var clamped = Math.Clamp(value, 5, 1600);
         if (clamped != value) Zoom = clamped;
     }
+
+    public void UpdateCursor(int? x, int? y) => CursorText = x is null ? "X: -, Y: -" : $"X: {x}, Y: {y}";
 
     private static readonly double[] ZoomSteps = [5, 10, 12.5, 16.7, 25, 33, 50, 66.7, 100, 150, 200, 300, 400, 600, 800, 1200, 1600];
 
     [RelayCommand]
-    private void ZoomIn() => Zoom = ZoomSteps.FirstOrDefault(z => z > Zoom + 0.01, 1600);
+    private void ZoomIn() => Zoom = ZoomSteps.FirstOrDefault(z => z > Zoom * 1.01, 1600);
 
     [RelayCommand]
-    private void ZoomOut() => Zoom = ZoomSteps.LastOrDefault(z => z < Zoom - 0.01, 5);
+    private void ZoomOut() => Zoom = ZoomSteps.LastOrDefault(z => z < Zoom * 0.99, 5);
 
     [RelayCommand]
-    private void ActualSize() { Zoom = 100; StatusMessage = "Actual size (100%)"; }
+    private void ActualSize() { ActualSizeRequested?.Invoke(); StatusMessage = "Actual size (100%)"; }
 
     [RelayCommand]
-    private void FitToScreen() { StatusMessage = "Fit to screen arrives with the canvas engine (Step 1.2)"; }
+    private void FitToScreen() { FitRequested?.Invoke(); StatusMessage = "Fit to screen"; }
 
     /// <summary>Placeholder for menu items whose engine is not built yet.</summary>
     [RelayCommand]
