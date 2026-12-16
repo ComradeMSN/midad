@@ -43,7 +43,7 @@ public partial class MainWindowViewModel : ViewModelBase
         };
         _selectedTool = Tools[0];
         Tools[0].IsSelected = true;
-        Document = CanvasDocument.CreateDemo(16000, 8000);
+        _document = CanvasDocument.CreateDemo(16000, 8000);
 
         Swatches = new ObservableCollection<SwatchItem>
         {
@@ -279,7 +279,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
     // ---------------- Document / canvas ----------------
 
-    public CanvasDocument Document { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DocWidth), nameof(DocHeight), nameof(DocSizeText), nameof(MemoryText))]
+    private CanvasDocument _document;
     public int DocWidth => Document.Width;
     public int DocHeight => Document.Height;
     public string MemoryText => $"{Document.Layer.TileCount} of {Document.Layer.TilesX * Document.Layer.TilesY} tiles, {Document.Layer.AllocatedBytes / (1024 * 1024)} MB";
@@ -288,7 +290,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public event Action? FitRequested;
     public event Action? ActualSizeRequested;
     public string DocSizeText => $"{DocWidth} x {DocHeight}";
-    public string DocTitle => "Europe_1945.midad";
+    public string DocTitle => FilePath == null ? "Untitled.midad" : Path.GetFileName(FilePath);
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ZoomText))] private double _zoom = 100;
     public string ZoomText => Zoom < 10 ? $"{Zoom:0.#}%" : $"{Zoom:0}%";

@@ -68,6 +68,7 @@ public partial class MainWindowViewModel
     private void EraseSelection()
     {
         if (_selection == null) { StatusMessage = "Nothing selected"; return; }
+        if (IsBusy) return;
         if (LayerLocked()) return;
         var session = new TileEditSession(Document.Layer);
         PaintEngine.FillMask(Document.Layer, _selection, SKColors.Transparent, 1, erase: true, session);

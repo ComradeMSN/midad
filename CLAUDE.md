@@ -184,13 +184,13 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 
 ## 7. Current Repository State & Phased Roadmap
 
-### Existing Files in `Midad.App/` (Steps 1.1 to 1.5 built 2026-12-16)
+### Existing Files in `Midad.App/` (Steps 1.1 to 1.6 built 2026-12-16)
 - `Midad.App.csproj` (`.NET 11.0`, `Avalonia 12.2.0`, `Avalonia.Themes.Fluent2 12.2.0`, `CommunityToolkit.Mvvm 8.4.2`)
 - `App.axaml` / `App.axaml.cs` (Dark mode + `<Fluent2Theme />` + explicit `DataContext`)
-- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/ChannelSlider.cs`, `Controls/MapCanvasControl.cs`, `Controls/ToolCursors.cs` (Paint.NET-style crosshair + tool icon cursors)
-- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`, `Engine/UndoHistory.cs`, `Engine/PaintEngine.cs` (Stroke, FillMask, CurvePoints, Sample), `Engine/ICanvasToolHost.cs` (tool host + ToolOverlay), `Engine/SelectionMask.cs` (bit-packed sparse selection + marching-ants outline), `Engine/FloodFill.cs` (Tolerance / Contiguous / Gap Jump / Border-Lock region finder)
+- `Controls/NumericStepper.cs`, `Controls/PercentBar.cs`, `Controls/ChannelSlider.cs`, `Controls/MapCanvasControl.cs`, `Controls/ToolCursors.cs` (Paint.NET-style crosshair + tool icon cursors), `Controls/SelectionTint.cs`, `Controls/IndexConverter.cs`
+- `Engine/TileBuffer.cs`, `Engine/CanvasDocument.cs`, `Engine/UndoHistory.cs`, `Engine/PaintEngine.cs` (Stroke, FillMask, CurvePoints, Sample), `Engine/ICanvasToolHost.cs` (tool host + ToolOverlay), `Engine/SelectionMask.cs` (bit-packed sparse selection + marching-ants outline), `Engine/FloodFill.cs` (Tolerance / Contiguous / Gap Jump / Border-Lock region finder), `Engine/DocumentIO.cs` (streamed PNG import / export, `.midad` save / load)
 - `Models/Icons.cs`, `Models/ToolItem.cs`, `Models/SwatchItem.cs`, `Models/LayerNode.cs`
-- `ViewModels/MainWindowViewModel.cs`, `ViewModels/MainWindowViewModel.Painting.cs` (brush / eraser / picker / undo), `ViewModels/MainWindowViewModel.Selection.cs` (wand, lasso, bucket, line/curve, select all / deselect / erase selection), `ViewModels/ViewModelBase.cs`
+- `ViewModels/MainWindowViewModel.cs`, `ViewModels/MainWindowViewModel.Painting.cs` (brush / eraser / picker / undo), `ViewModels/MainWindowViewModel.Selection.cs` (wand, lasso, bucket, line/curve, select all / deselect / erase selection), `ViewModels/MainWindowViewModel.Files.cs` (open / save / export, runs off the UI thread), `ViewModels/ViewModelBase.cs`
 - `Views/MainWindow.axaml`, `Views/MainWindow.axaml.cs`
 
 ### Development Roadmap (Build Strictly One Milestone at a Time)
@@ -199,7 +199,7 @@ Triggered after Magic Wand selecting a territory and entering a state name:
   - [x] **Step 1.2:** Sparse `512×512` `TileBuffer`, `MapCanvasControl` viewport zoom/pan, pixel grid (`>=400%`), Paint.NET shortcuts (`W`=Magic Wand, `S`=Lasso).
   - [x] **Step 1.3–1.4:** `UndoHistory` (`512×512` tile-diff Undo/Redo), Hard Brush (`B`), Eraser (`E`), Color Picker (`K` + `Ctrl+Click`), Border-Lock, brush cursor outline.
   - [x] **Step 1.5:** 4-Point Line/Bezier Curve (`L`), Magic Wand (`W`) & Lasso (`S`) with animated marching-ants Selection Mask, Border-Locked Bucket (`F`) with **`Gap Jump`** (`0–20px`, default `1px`) & `Shift+Click` Global replacement.
-  - [ ] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.
+  - [x] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.
 - **Phase 2 — Dual Right Dock, 6-Stage Render Pipeline & Smart References:**
   Real per-layer `TileBuffer` backing, Era Soloing & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
 - **Phase 3 — Flag Library, Bilingual Text Groups & Curved Cursive Arabic:**
@@ -226,3 +226,5 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 - Brush / eraser outline follows the mouse smoothly (not snapped to pixels); Brush and Eraser cursors also show their icon.
 - Mouse Back button = Undo, Forward button = Redo (anywhere in the window).
 - `Run Midad.cmd` runs the Release build: fills are about 4x faster than Debug (a 16-million-pixel continent selects in about 0.5 s).
+- Files (Step 1.6): `Ctrl+O` opens `.midad` or `.png`, `Ctrl+S` saves `.midad` (asks for a name the first time), `Ctrl+Shift+S` Save As, `Ctrl+Shift+E` Export PNG. PNG import decodes 512 rows at a time (SKCodec scanline; interlaced PNGs fall back to a whole decode) and drops empty tiles. PNG export writes its own PNG stream (Sub filter, zlib Fastest, 1 MB IDAT chunks) from 512-row composited strips; RGB when the background is opaque, RGBA otherwise. `.midad` v1 = `manifest.json` (`format`, `version`, `width`, `height`, `background` #AARRGGBB, `layers[{name, folder}]`) + `layers/0/{tx}_{ty}.png`; it round-trips byte-exact. Saves and exports write `<file>.part` first, then replace. Only the raster layer is saved until Phase 2 gives every layer its own tiles. An opened PNG gets a transparent background and stays "Untitled" until saved.
+- 16000 x 8000 demo: save 0.6 s (0.4 MB), load 0.1 s, PNG export 0.7 s (3.8 MB), PNG import 1 s.

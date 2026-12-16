@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Midad.Models;
 using Midad.ViewModels;
 
@@ -68,6 +69,10 @@ public partial class MainWindow : Window
                 case Key.Z when shift: vm.RedoCommand.Execute(null); e.Handled = true; break;
                 case Key.Z: vm.UndoCommand.Execute(null); e.Handled = true; break;
                 case Key.Y: vm.RedoCommand.Execute(null); e.Handled = true; break;
+                case Key.O: _ = OpenFile(); e.Handled = true; break;
+                case Key.S when shift: _ = SaveFileAs(); e.Handled = true; break;
+                case Key.S: _ = SaveFile(); e.Handled = true; break;
+                case Key.E when shift: _ = ExportFile(); e.Handled = true; break;
                 case Key.D: vm.DeselectCommand.Execute(null); e.Handled = true; break;
                 case Key.A when FocusManager?.GetFocusedElement() is not TextBox: vm.SelectAllCommand.Execute(null); e.Handled = true; break;
             }
@@ -100,6 +105,61 @@ public partial class MainWindow : Window
             default: return;
         }
         e.Handled = true;
+    }
+
+    // ---------------- Files ----------------
+
+    private static readonly FilePickerFileType MidadType = new("Midad map") { Patterns = ["*.midad"] };
+    private static readonly FilePickerFileType PngType = new("PNG image") { Patterns = ["*.png"], MimeTypes = ["image/png"] };
+
+    private void Open_Click(object? sender, RoutedEventArgs e) => _ = OpenFile();
+    private void Save_Click(object? sender, RoutedEventArgs e) => _ = SaveFile();
+    private void SaveAs_Click(object? sender, RoutedEventArgs e) => _ = SaveFileAs();
+    private void Export_Click(object? sender, RoutedEventArgs e) => _ = ExportFile();
+
+    private async Task OpenFile()
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open a map",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Maps and images") { Patterns = ["*.midad", "*.png"] }, MidadType, PngType],
+        });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) await vm.OpenAsync(path);
+    }
+
+    private async Task SaveFile()
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        if (vm.FilePath is { } path) await vm.SaveAsync(path);
+        else await SaveFileAs();
+    }
+
+    private async Task SaveFileAs()
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save map",
+            SuggestedFileName = vm.SuggestedName,
+            DefaultExtension = "midad",
+            FileTypeChoices = [MidadType],
+        });
+        if (file?.TryGetLocalPath() is { } path) await vm.SaveAsync(path);
+    }
+
+    private async Task ExportFile()
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export PNG",
+            SuggestedFileName = vm.SuggestedName,
+            DefaultExtension = "png",
+            FileTypeChoices = [PngType],
+        });
+        if (file?.TryGetLocalPath() is { } path) await vm.ExportPngAsync(path);
     }
 
     private void Exit_Click(object? sender, RoutedEventArgs e) => Close();

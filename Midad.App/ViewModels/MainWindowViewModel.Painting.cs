@@ -50,6 +50,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
 
     public void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers)
     {
+        if (IsBusy) return; // a file is being opened or saved
         switch (SelectedTool.Kind)
         {
             case ToolKind.Brush when modifiers.HasFlag(KeyModifiers.Control):
@@ -142,7 +143,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     [RelayCommand]
     private void Undo()
     {
-        if (_stroke != null) return;
+        if (_stroke != null || IsBusy) return;
         // A lasso being drawn goes away on its own; the line just drawn is the last undo step.
         if (CancelLassoInProgress()) return;
         DropPending();
@@ -153,7 +154,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     [RelayCommand]
     private void Redo()
     {
-        if (_stroke != null) return;
+        if (_stroke != null || IsBusy) return;
         DropPending();
         var cmd = Document.History.Redo();
         AfterEdit(cmd == null ? "Nothing to redo" : $"Redo: {cmd.Name}");

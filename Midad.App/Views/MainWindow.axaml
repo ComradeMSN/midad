@@ -44,8 +44,11 @@
         <Menu VerticalAlignment="Stretch">
           <MenuItem Header="_File">
             <MenuItem Header="New..." InputGesture="Ctrl+N" Command="{Binding NotYetCommand}" CommandParameter="New document" />
-            <MenuItem Header="Open..." InputGesture="Ctrl+O" Command="{Binding NotYetCommand}" CommandParameter="Open (Step 1.6)" />
-            <MenuItem Header="Save" InputGesture="Ctrl+S" Command="{Binding NotYetCommand}" CommandParameter="Save .midad (Step 1.6)" />
+            <MenuItem Header="Open..." InputGesture="Ctrl+O" Click="Open_Click" />
+            <MenuItem Header="Save" InputGesture="Ctrl+S" Click="Save_Click" />
+            <MenuItem Header="Save As..." InputGesture="Ctrl+Shift+S" Click="SaveAs_Click" />
+            <Separator />
+            <MenuItem Header="Export PNG..." InputGesture="Ctrl+Shift+E" Click="Export_Click" />
             <Separator />
             <MenuItem Header="Exit" Click="Exit_Click" />
           </MenuItem>
@@ -81,7 +84,7 @@
             <MenuItem Header="Import Point JSON (.geo)..." Command="{Binding NotYetCommand}" CommandParameter="Point-JSON import (Phase 4)" />
           </MenuItem>
           <MenuItem Header="E_xport">
-            <MenuItem Header="Export PNG..." Command="{Binding NotYetCommand}" CommandParameter="PNG export (Step 1.6)" />
+            <MenuItem Header="Export PNG..." InputGesture="Ctrl+Shift+E" Click="Export_Click" />
             <MenuItem Header="Batch Export Eras x Languages..." Command="{Binding NotYetCommand}" CommandParameter="Batch export (Phase 4)" />
           </MenuItem>
         </Menu>
@@ -93,8 +96,8 @@
       <DockPanel Margin="4,0">
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
           <Button Classes="flat" ToolTip.Tip="New (Ctrl+N)" Command="{Binding NotYetCommand}" CommandParameter="New document"><Path Classes="icon" Data="{x:Static m:Icons.New}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Open (Ctrl+O)" Command="{Binding NotYetCommand}" CommandParameter="Open (Step 1.6)"><Path Classes="icon" Data="{x:Static m:Icons.Open}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Save (Ctrl+S)" Command="{Binding NotYetCommand}" CommandParameter="Save (Step 1.6)"><Path Classes="icon" Data="{x:Static m:Icons.Save}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Open (Ctrl+O)" Click="Open_Click"><Path Classes="icon" Data="{x:Static m:Icons.Open}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Save (Ctrl+S)" Click="Save_Click"><Path Classes="icon" Data="{x:Static m:Icons.Save}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="4,0" />
           <Button Classes="flat" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding UndoCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Undo}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Redo (Ctrl+Y)" Command="{Binding RedoCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Redo}" /></Button>
