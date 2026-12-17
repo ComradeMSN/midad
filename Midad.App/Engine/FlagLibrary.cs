@@ -143,6 +143,7 @@ public sealed class FlagLibrary
     public FlagEntry Add(SKBitmap picture, FlagEntry entry)
     {
         Directory.CreateDirectory(Folder);
+        Reload(); // another Midad (or a download running in the background) may have added flags since
         var stem = Safe(entry.ShortEn.Length > 0 ? entry.ShortEn : entry.Name) + (entry.Year is { } y ? "_" + y : "");
         var file = stem + ".png";
         for (var i = 2; System.IO.File.Exists(Path.Combine(Folder, file)); i++) file = $"{stem} ({i}).png";
