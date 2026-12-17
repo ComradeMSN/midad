@@ -411,6 +411,35 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: LayerNode n }) n.IsEditing = false;
     }
 
+    // ---------------- flag library (Phase 3) ----------------
+
+    private void FlagCard_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.PickedFlag = card;
+    }
+
+    private async void FlagFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var start = Directory.Exists(vm.LibraryFolder) ? await StorageProvider.TryGetFolderFromPathAsync(vm.LibraryFolder) : null;
+        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Flag library folder", AllowMultiple = false, SuggestedStartLocation = start,
+        });
+        if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path) vm.SetLibraryFolder(path);
+    }
+
+    private FlagWorkspaceWindow? _flagWorkspace;
+
+    private void FlagWorkspace_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (_flagWorkspace is { } open) { open.Activate(); return; }
+        _flagWorkspace = new FlagWorkspaceWindow(new FlagWorkspaceViewModel(vm.Library, vm.AppSettings, vm.FlagSaved));
+        _flagWorkspace.Closed += (_, _) => _flagWorkspace = null;
+        _flagWorkspace.Show(this);
+    }
+
     /// <summary>The wheel over the tool options scrolls them sideways when they do not fit.</summary>
     private void OptionsScroll_Wheel(object? sender, PointerWheelEventArgs e)
     {

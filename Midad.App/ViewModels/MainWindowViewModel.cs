@@ -16,7 +16,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         [ToolKind.Brush] = ["Size", "Shape", "Opacity", "HardEdge", "BorderLock", "Pattern"],
         [ToolKind.Eraser] = ["Size", "Shape", "Opacity", "HardEdge", "BorderLock"],
-        [ToolKind.Bucket] = ["Opacity", "Tolerance", "Contiguous", "GapJump", "BorderLock", "Pattern"],
+        [ToolKind.Bucket] = ["Tolerance", "Contiguous", "GapJump", "BorderLock", "Pattern"],
         [ToolKind.Wand] = ["SelMode", "Tolerance", "Contiguous", "GapJump"],
         [ToolKind.Lasso] = ["SelMode", "LassoType"],
         [ToolKind.Picker] = ["Sample", "SwitchBack"],
@@ -75,6 +75,7 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowStripeOptions));
         OnPropertyChanged(nameof(ShowDashOptions));
         OnPropertyChanged(nameof(ShowBrushDash));
+        OnFlagToolChanged();
         OnPropertyChanged(nameof(SizeMax));
         OnPropertyChanged(nameof(ActiveSize));
         StatusMessage = $"{value.Name} tool";
@@ -151,7 +152,6 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _textShadow;
     [ObservableProperty] private double _flagScale = 100;
     [ObservableProperty] private bool _autoLearn = true;
-    [ObservableProperty] private string _libraryFolder = "(not set)";
 
     public double SizeMax => SelectedTool.Kind == ToolKind.Line ? 50 : 200;
 

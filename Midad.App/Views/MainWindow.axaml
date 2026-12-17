@@ -39,6 +39,17 @@
       <Setter Property="Background" Value="{StaticResource ActiveEraBrush}" />
       <Setter Property="BorderBrush" Value="{Binding BarBrush}" />
     </Style>
+    <Style Selector="Border.flagcard">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.flagcard:pointerover">
+      <Setter Property="Background" Value="#2E2E2E" />
+    </Style>
+    <Style Selector="Border.flagcard.picked">
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+      <Setter Property="Background" Value="#27313F" />
+    </Style>
     <!-- the layer linked to the selected one (map layer / its occupation layer): amber bar -->
     <Style Selector="Border.row.linked">
       <Setter Property="BorderBrush" Value="#E0A030" />
@@ -402,8 +413,9 @@
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowLibrary}">
               <TextBlock Classes="lbl" Text="Library" />
-              <TextBox Classes="num" Width="140" Text="{Binding LibraryFolder}" IsReadOnly="True" />
-              <Button Classes="flat" Width="NaN" Padding="8,0" Content="Open Library..." Command="{Binding NotYetCommand}" CommandParameter="Flag library (Phase 3)" />
+              <TextBox Classes="num" Width="200" Text="{Binding LibraryFolder, Mode=OneWay}" IsReadOnly="True" ToolTip.Tip="{Binding LibraryFolder}" />
+              <Button Classes="flat" Width="NaN" Padding="8,0" Content="Change..." Click="FlagFolder_Click" ToolTip.Tip="Choose the flag library folder" />
+              <Button Classes="flat" Width="NaN" Padding="8,0" Content="New flag..." Click="FlagWorkspace_Click" ToolTip.Tip="Flags workspace: find a flag on the web and add it to the library" />
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
@@ -466,7 +478,16 @@
 
           <Border Padding="6,4,6,6">
             <StackPanel Spacing="6">
-              <TextBlock Text="Colors" Classes="lbl" />
+              <!-- Colors folds away (per the user: easier to work with flags) -->
+              <Button Classes="flat" Width="NaN" Height="20" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0" Command="{Binding ToggleColorsCommand}"
+                      ToolTip.Tip="Show or hide the colours (the library gets the room)">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Path Classes="icon" Data="{x:Static m:Icons.FoldOpen}" IsVisible="{Binding ColorsExpanded}" />
+                  <Path Classes="icon" Data="{x:Static m:Icons.CollapseRight}" IsVisible="{Binding !ColorsExpanded}" />
+                  <TextBlock Text="Colors" Classes="lbl" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <StackPanel Spacing="6" IsVisible="{Binding ColorsExpanded}">
               <Grid ColumnDefinitions="Auto,*">
                 <Canvas Width="76" Height="62">
                   <Border Canvas.Left="26" Canvas.Top="20" Width="40" Height="40" Background="{StaticResource CheckerBrush}"
@@ -506,8 +527,41 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock FontSize="11" Foreground="#6E6E6E" TextWrapping="Wrap" Text="Nation swatches appear here when you place flags or state labels (Phase 3)." IsVisible="{Binding !NationSwatches.Count}" />
+              </StackPanel>
 
-              <Grid ColumnDefinitions="16,*,46" RowDefinitions="28,28,28,28,8,28,28,28,32">
+              <!-- with the Flag tool the flag library takes the place of the colour sliders (per the user) -->
+              <StackPanel Spacing="6" IsVisible="{Binding IsFlagTool}" Margin="0,4,0,0">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="flat" ToolTip.Tip="Choose the flag library folder" Click="FlagFolder_Click"><Path Classes="icon" Data="{x:Static m:Icons.Folder}" /></Button>
+                  <Button DockPanel.Dock="Right" Classes="flat" Width="NaN" Padding="6,0" ToolTip.Tip="Flags workspace: type a country and a year, the flag comes from the web (Wikimedia), pick its name and save it here" Click="FlagWorkspace_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="3"><Path Classes="icon" Data="{x:Static m:Icons.Plus}" /><TextBlock Text="New flag" FontSize="11" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <TextBlock Text="Flag Library" Classes="lbl" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBox Classes="num" Text="{Binding FlagFilter}" ToolTip.Tip="Type a country to see all its flags (newest first), or a year to see the flags in use that year" />
+                <ScrollViewer MaxHeight="{Binding FlagListHeight}" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl ItemsSource="{Binding FlagCards}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="flagcard" Classes.picked="{Binding IsPicked}" Width="64" Margin="0,0,4,4" Padding="2" CornerRadius="3" BorderThickness="1"
+                                Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="FlagCard_Pressed">
+                          <StackPanel Spacing="1">
+                            <Image Source="{Binding Thumb}" Height="30" Stretch="Uniform" />
+                            <TextBlock Text="{Binding Title}" FontSize="10" TextTrimming="CharacterEllipsis" TextAlignment="Center" IsVisible="{Binding ShowTitle}" />
+                            <TextBlock Text="{Binding Period}" FontSize="10" Foreground="{StaticResource DimTextBrush}" TextAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding ShowPeriod}" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Text="{Binding FlagCountText}" FontSize="11" Foreground="{StaticResource DimTextBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="16,*,46" RowDefinitions="28,28,28,28,8,28,28,28,32" IsVisible="{Binding ShowColorSliders}">
                 <TextBlock Grid.Row="0" Classes="lbl" Text="R" />
                 <c:ChannelSlider Grid.Row="0" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditR}" StartColor="{Binding RStart}" EndColor="{Binding REnd}" />
                 <TextBox Grid.Row="0" Grid.Column="2" Classes="num" Text="{Binding EditR, StringFormat='0'}" />

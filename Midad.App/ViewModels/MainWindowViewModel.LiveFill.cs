@@ -152,7 +152,8 @@ public partial class MainWindowViewModel
     {
         var global = live.ForceGlobal || !Contiguous;
         var color = ToSk(live.Secondary ? SecondaryColor : PrimaryColor);
-        double tol = Tolerance, opacity = ToolOpacity / 100.0; var gap = (int)GapJump; var lockB = BorderLock;
+        // per the user: no Opacity on the Bucket (the layer opacity is there for that)
+        double tol = Tolerance, opacity = 1.0; var gap = (int)GapJump; var lockB = BorderLock;
         int px = (int)Math.Floor(live.X), py = (int)Math.Floor(live.Y);
         var layer = live.Layer;
         var clip = live.BaseSelection;

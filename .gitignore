@@ -3,3 +3,6 @@ obj/
 .vs/
 *.user
 *.lnk
+
+# flag library (large; shipped as a folder next to Midad, not in git)
+flags/
