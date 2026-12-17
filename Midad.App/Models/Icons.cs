@@ -53,6 +53,7 @@ public static class Icons
     public static Geometry History { get; } = P("M8,2 A6,6 0 1,1 2.4,5.8 M2,2.5 L2.4,5.8 L5.6,5.3 M8,5 L8,8.5 L10.5,10");
     public static Geometry CollapseLeft { get; } = P("M10,3.5 L5.5,8 L10,12.5");
     public static Geometry CollapseRight { get; } = P("M6,3.5 L10.5,8 L6,12.5");
+    public static Geometry CloneEra { get; } = P("M1.5,5.5 L1.5,13.5 L10.5,13.5 L10.5,6.5 L6,6.5 L5,5.5 Z M5.5,3.5 L5.5,2.5 L9,2.5 L10,3.5 L14.5,3.5 L14.5,10.5 L12.5,10.5");
     public static Geometry MergeDown { get; } = P("M2.5,2.5 L13.5,2.5 L13.5,6.5 L2.5,6.5 Z M8,7.5 L8,11 M5.5,9 L8,11.5 L10.5,9 M2.5,12.5 L13.5,12.5 L13.5,14.5 L2.5,14.5 Z");
     public static Geometry Delete { get; } = P("M2.5,4 L13.5,4 M6,4 L6,2 L10,2 L10,4 M3.5,4 L4.5,14.5 L11.5,14.5 L12.5,4 M6.5,7 L6.5,12 M9.5,7 L9.5,12");
 

@@ -25,7 +25,76 @@ public static class PdnImport
 
     private sealed record LayerInfo(string Name, bool Visible, byte Opacity, int BlendMode, int Width, int Height, int Stride, long Length);
 
-    public sealed record Result(CanvasDocument Document, int Layers, int VisibleLayers, IReadOnlyList<string> Notes);
+    public sealed record Result(CanvasDocument Document, int Layers, int VisibleLayers, IReadOnlyList<string> Notes)
+    {
+        /// <summary>How many year layers became eras (0 = everything went into one era).</summary>
+        public int YearEras { get; init; }
+    }
+
+    private static readonly Regex YearName = new(@"^\s*(\d{3,4})(?![\d])", RegexOptions.Compiled);
+
+    /// <summary>True for layer names that start with a year, such as "1914" or "1938-sudetenland".</summary>
+    public static bool IsYear(string name) => YearName.IsMatch(name);
+
+    /// <summary>
+    /// Builds the layer tree, keeping the drawing order. With year layers (per the user: each year is a
+    /// full map), every year layer becomes its own era; layers above the top year go to the Global Stack
+    /// (Multiply ones as topography), layers below the bottom year become Global base layers, and other
+    /// layers between years join the era of the year layer under them. The top visible year is the
+    /// active era. Without year layers, everything goes into one era named after the file.
+    /// </summary>
+    private static int Arrange(CanvasDocument doc, List<LayerNode> bottomFirst, string fileName)
+    {
+        var land = CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194"));
+        var years = bottomFirst.Where(n => IsYear(n.Name)).ToList();
+        if (years.Count == 0)
+        {
+            var era = new LayerNode(fileName, LayerRole.EraFolder, land);
+            foreach (var n in bottomFirst) { n.Parent = era; era.Children.Insert(0, n); }
+            doc.Eras.Add(era);
+            if (bottomFirst.Count > 0) doc.Layer = bottomFirst[^1].Pixels!;
+            return 0;
+        }
+        var first = bottomFirst.IndexOf(years[0]);
+        var last = bottomFirst.IndexOf(years[^1]);
+        // Below the bottom year: global base layers (drawn under every era).
+        for (var i = 0; i < first; i++)
+        {
+            bottomFirst[i].Role = LayerRole.Base;
+            doc.Globals.Insert(0, bottomFirst[i]);
+        }
+        LayerNode? current = null;
+        for (var i = first; i <= last; i++)
+        {
+            var n = bottomFirst[i];
+            if (IsYear(n.Name))
+            {
+                current = new LayerNode(n.Name, LayerRole.EraFolder, land) { IsActiveEra = false };
+                n.Parent = current;
+                n.Name = "Political Fills & Borders";
+                n.IsVisible = true; // eras are shown / hidden by soloing, not by this layer
+                current.Children.Add(n);
+                doc.Eras.Insert(0, current);
+            }
+            else
+            {
+                n.Parent = current;
+                current!.Children.Insert(0, n);
+            }
+        }
+        // Above the top year: global layers (topography, glow, ...), drawn over every era.
+        for (var i = last + 1; i < bottomFirst.Count; i++)
+        {
+            var n = bottomFirst[i];
+            if (n.BlendMode == "Multiply") n.Role = LayerRole.Topography;
+            doc.Globals.Insert(0, n);
+        }
+        // The era that was showing in Paint.NET: the top visible year layer.
+        var shown = years.LastOrDefault(y => y.Tag is true) ?? years[^1];
+        foreach (var e in doc.Eras) e.IsActiveEra = e.Children.Contains(shown);
+        doc.Layer = shown.Pixels!;
+        return years.Count;
+    }
 
     public static Result Import(string path, IProgress<double>? progress = null)
     {
@@ -54,10 +123,9 @@ public static class PdnImport
         var layers = ReadLayerList(NrbfDecoder.Decode(fs, leaveOpen: true));
         var name = Path.GetFileNameWithoutExtension(path);
         var doc = new CanvasDocument(w, h) { Background = SKColors.Transparent };
-        var era = new LayerNode(name, LayerRole.EraFolder, CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194")));
         var notes = new List<string>();
         var visible = 0;
-        LayerNode? top = null;
+        var nodes = new List<LayerNode>(); // bottom first, as in the file
         foreach (var layer in layers)
         {
             var blend = LayerBlend.FromPdn(layer.BlendMode);
@@ -67,19 +135,18 @@ public static class PdnImport
             var fits = layer.Width == w && layer.Height == h;
             ReadPixels(fs, layer, fits ? (y0, rows, strip) => Store(pixels, strip, layer.Stride, y0, rows) : null,
                 () => progress?.Report((double)fs.Position / fs.Length));
-            // Paint.NET lists layers bottom first; the panel shows the top first.
-            top = new LayerNode(layer.Name, LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era)
+            nodes.Add(new LayerNode(layer.Name, LayerRole.EraMap, Avalonia.Media.Colors.Transparent)
             {
                 Pixels = pixels,
                 IsVisible = layer.Visible,
                 Opacity = Math.Round(layer.Opacity * 100 / 255.0),
                 BlendMode = blend,
-            };
-            era.Children.Insert(0, top);
+            });
         }
-        doc.Eras.Add(era);
-        if (top != null) doc.Layer = top.Pixels!;
-        return new Result(doc, layers.Count, visible, notes);
+        foreach (var n in nodes) n.Tag = n.IsVisible;
+        var eras = Arrange(doc, nodes, name);
+        foreach (var n in nodes) n.Tag = null;
+        return new Result(doc, layers.Count, visible, notes) { YearEras = eras };
     }
 
     private static List<LayerInfo> ReadLayerList(SerializationRecord root)

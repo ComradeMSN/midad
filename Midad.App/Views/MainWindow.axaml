@@ -120,6 +120,7 @@
           <MenuItem Header="_Layers">
             <MenuItem Header="Add New Layer" InputGesture="Ctrl+Shift+N" Command="{Binding NewLayerCommand}" />
             <MenuItem Header="New Era" Command="{Binding NewEraCommand}" />
+            <MenuItem Header="Clone Era" InputGesture="Ctrl+Shift+Y" Command="{Binding CloneEraCommand}" />
             <MenuItem Header="Add Glow FX" Command="{Binding AddGlowFxCommand}" />
             <Separator />
             <MenuItem Header="Duplicate Layer" InputGesture="Ctrl+Shift+D" Command="{Binding DuplicateLayerCommand}" />
@@ -445,6 +446,7 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
               <Button Classes="flat" ToolTip.Tip="Add New Layer (Ctrl+Shift+N): an empty layer above the selected one" Command="{Binding NewLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewLayer}" /></Button>
               <Button Classes="flat" ToolTip.Tip="New Era: a new era folder with one empty layer" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Clone Era (Ctrl+Shift+Y): copy the whole era, all layers and pixels, as a new era to edit" Command="{Binding CloneEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CloneEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Add a Border Glow layer (the live glow effect comes later)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+M): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
@@ -475,6 +477,7 @@
                       <Separator />
                       <MenuItem Header="Rename" Tag="rename" Click="LayerMenu_Click" />
                       <MenuItem Header="Duplicate" Tag="duplicate" Click="LayerMenu_Click" />
+                      <MenuItem Header="Clone Era" Tag="clone" Click="LayerMenu_Click" />
                       <MenuItem Header="Merge Down" Tag="merge" Click="LayerMenu_Click" />
                       <MenuItem Header="Convert Role (Reference / Era Map Layer)" Tag="convert" Click="LayerMenu_Click" />
                       <Separator />

@@ -85,13 +85,14 @@ public partial class MainWindow : Window
                 case Key.D1 or Key.NumPad1: vm.ActualSizeCommand.Execute(null); e.Handled = true; break;
                 case Key.Z when shift: vm.RedoCommand.Execute(null); e.Handled = true; break;
                 case Key.Z: vm.UndoCommand.Execute(null); e.Handled = true; break;
-                case Key.Y: vm.RedoCommand.Execute(null); e.Handled = true; break;
+                case Key.Y when !shift: vm.RedoCommand.Execute(null); e.Handled = true; break;
                 case Key.O: _ = OpenFile(); e.Handled = true; break;
                 case Key.S when shift: _ = SaveFileAs(); e.Handled = true; break;
                 case Key.S: _ = SaveFile(); e.Handled = true; break;
                 case Key.E when shift: _ = ExportFile(); e.Handled = true; break;
                 case Key.N when shift: vm.NewLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
+                case Key.Y when shift: vm.CloneEraCommand.Execute(null); e.Handled = true; break;
                 case Key.Delete when shift: vm.DeleteLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.M: vm.MergeLayerDownCommand.Execute(null); e.Handled = true; break;
                 case Key.D: vm.DeselectCommand.Execute(null); e.Handled = true; break;
@@ -254,6 +255,7 @@ public partial class MainWindow : Window
         {
             case "rename": n.IsEditing = true; break;
             case "duplicate": vm.DuplicateLayerCommand.Execute(n); break;
+            case "clone": vm.CloneEraCommand.Execute(n); break;
             case "merge": vm.SelectedLayer = n; vm.MergeLayerDownCommand.Execute(null); break;
             case "convert": vm.ConvertRoleCommand.Execute(n); break;
             case "delete": vm.DeleteLayerCommand.Execute(n); break;

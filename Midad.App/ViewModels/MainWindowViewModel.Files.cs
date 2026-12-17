@@ -32,7 +32,7 @@ public partial class MainWindowViewModel
             {
                 var r = await Task.Run(() => PdnImport.Import(path, progress));
                 doc = r.Document;
-                extra = $", {r.VisibleLayers} of {r.Layers} Paint.NET layers flattened (real layers arrive in Phase 2)"
+                extra = $", {r.Layers} Paint.NET layers" + (r.YearEras > 0 ? $", {r.YearEras} year layers became eras" : "")
                     + (r.Notes.Count > 0 ? $"; {r.Notes.Count} layer(s) use a blend mode drawn as Normal" : "");
             }
             else

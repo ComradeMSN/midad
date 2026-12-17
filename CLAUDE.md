@@ -202,7 +202,8 @@ Triggered after Magic Wand selecting a territory and entering a state name:
   - [x] **Step 1.6:** Open large 12K–24K PNGs into sparse `512×512` tiles, `.midad` ZIP save/load, 512px strip PNG export.
 - **Phase 2 — Dual Right Dock, 6-Stage Render Pipeline & Smart References:**
   - [x] **Step 2.1:** Real per-layer `TileBuffer` backing, compositor (opacity + blend modes), working layer panel (add / delete / duplicate / move / Merge Down, all undoable; thumbnails), PDN layers kept, `.midad` v2 with the layer tree.
-  Remaining: Era Soloing & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
+  - [x] **Step 2.2:** Eras: year layers in a PDN become eras automatically, Era Soloing, Clone Era (full copy, next year name, rename started).
+  Remaining: Move tool, Copy / Paste, unsaved-changes warning, autosave, & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
 - **Phase 3 — Flag Library, Bilingual Text Groups & Curved Cursive Arabic:**
   `G` Personal Flag Browser pointing to local disk folder, Auto-Learned Nation Swatches, `[ENG | AR]` live object layer, Text Groups with Stroke/Shadow, `HarfBuzzSharp` + `SkiaSharp` curved Arabic.
 - **Phase 4 — HOI4 Auto-Labeling, Point-JSON & Batch Export:**
@@ -253,3 +254,5 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 - History (F6, button at the top right): Paint.NET-style list from "Open Map" / "New Map" to now, undone steps greyed and italic; clicking a step undoes / redoes to it. `UndoHistory.Changed`, `Done`, `Undone`.
 - F5 hides / shows Tools and Colors, F7 the Layers dock (also the arrow buttons in the dock headers); F11 full screen. Tool icons are 21 px (Viewbox) in 30 px buttons.
 - Tooltips on flat buttons and segmented options open above the control (`ToolTip.Placement=Top`), never over neighbouring icons. Eye / lock tooltips follow their state; buttons for features not built yet say so.
+- Eras (Step 2.2, per the user): opening a .pdn whose layers are named by year (`PdnImport.IsYear`: starts with 3-4 digits, e.g. "1914", "1938-sudetenland") makes each year layer its own era (its layer is renamed "Political Fills & Borders"); layers above the top year go to the Global Stack (Multiply = Topography role), layers below the bottom year become Global Base layers, other layers between years join the era of the year under them. The top year that was visible in Paint.NET becomes the active era (soloed). Europa.pdn: 9 eras + 7 global layers, looks identical; `.midad` save 12 s (89 MB), load 2.7 s.
+- Clone Era (Ctrl+Shift+Y, panel button, right-click menu): deep copy of the era with all pixels, named the next unused year ("1945" gives "1946"), placed above, made active, and the name box opens for typing. One undo step. (Ctrl+Shift+C is left free for Paint.NET's Copy Merged.)

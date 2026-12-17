@@ -31,6 +31,9 @@ public partial class LayerNode : ObservableObject
     public int ThumbVersion { get; set; } = -1;
 
     public LayerNode? Parent { get; set; }
+
+    /// <summary>Scratch value for importers (not saved, not shown).</summary>
+    public object? Tag { get; set; }
     public ObservableCollection<LayerNode> Children { get; } = new();
 
     [ObservableProperty] private string _name;

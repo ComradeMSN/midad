@@ -175,6 +175,41 @@ public partial class MainWindowViewModel
         if (copy.IsEra) SetActiveEra(copy);
     }
 
+    /// <summary>
+    /// Clone Era (per the user: a new year starts as a full copy of the map): copies the selected era
+    /// with all its layers and pixels, puts it above, makes it the active era and starts renaming it
+    /// so the new year can be typed straight away.
+    /// </summary>
+    [RelayCommand]
+    private void CloneEra(LayerNode? n)
+    {
+        var era = n ?? SelectedLayer;
+        if (era != null && !era.IsEra) era = era.Parent;
+        era ??= ActiveEra;
+        if (era == null) { StatusMessage = "There is no era to clone yet"; return; }
+        var copy = era.Clone(null);
+        copy.Name = NextYearName(era.Name);
+        foreach (var c in copy.Children) c.Name = era.Children[copy.Children.IndexOf(c)].Name;
+        copy.IsActiveEra = false;
+        AddNode(EraLayers, EraLayers.IndexOf(era), copy, "Clone Era");
+        SetActiveEra(copy);
+        SelectedLayer = copy.Children.FirstOrDefault(c => c.Pixels != null) ?? copy;
+        copy.IsEditing = true;
+        StatusMessage = $"Cloned {era.Name}: type the new era's name, then Enter";
+    }
+
+    /// <summary>"1914" gives "1915" (or the next year not used yet); other names get " copy".</summary>
+    private string NextYearName(string name)
+    {
+        var used = EraLayers.Select(e => e.Name).ToHashSet();
+        if (int.TryParse(name.Trim(), out var year))
+        {
+            for (var y = year + 1; y < year + 1000; y++)
+                if (!used.Contains(y.ToString())) return y.ToString();
+        }
+        return name + " copy";
+    }
+
     [RelayCommand] private void MoveLayerUp() => MoveSelected(-1);
     [RelayCommand] private void MoveLayerDown() => MoveSelected(+1);
 
