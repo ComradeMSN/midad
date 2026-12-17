@@ -252,6 +252,7 @@ public static class DocumentIO
         public List<ManifestNode>? Eras { get; set; }
         public List<ManifestNode>? Globals { get; set; }
         public List<ManifestV1Layer>? Layers { get; set; } // version 1
+        public MapSettings? Settings { get; set; }
     }
 
     private sealed class ManifestNode
@@ -299,6 +300,7 @@ public static class DocumentIO
             Version = 2, Width = doc.Width, Height = doc.Height, Background = $"#{bg.Alpha:X2}{bg.Red:X2}{bg.Green:X2}{bg.Blue:X2}",
             Eras = doc.Eras.Select(Describe).ToList(),
             Globals = doc.Globals.Select(Describe).ToList(),
+            Settings = doc.Settings,
         };
 
         var tmp = path + ".part";
@@ -347,7 +349,7 @@ public static class DocumentIO
         if (m.Version > 2) throw new InvalidDataException($"This file was saved by a newer Midad (format {m.Version}).");
         if (m.Width is < 1 or > MaxSide || m.Height is < 1 or > MaxSide) throw new InvalidDataException("The map size in this file is not valid.");
 
-        var doc = new CanvasDocument(m.Width, m.Height) { Background = SKColor.Parse(m.Background) };
+        var doc = new CanvasDocument(m.Width, m.Height) { Background = SKColor.Parse(m.Background), Settings = m.Settings ?? new MapSettings() };
         var folders = new Dictionary<string, TileBuffer>();
         if (m.Version < 2)
         {

@@ -25,6 +25,42 @@ public partial class MainWindowViewModel
     /// [ / ] and Alt+Wheel: change the active tool's main setting without reaching for the top bar.
     /// Brush, Eraser, Line: size. Wand, Lasso: selection mode. Bucket: tolerance. Picker: layer / merged.
     /// </summary>
+    /// <summary>Ctrl+Alt+Wheel (per the user): the second most used setting of the tool.</summary>
+    public void AdjustSecondSetting(int dir)
+    {
+        if (dir == 0) return;
+        switch (SelectedTool.Kind)
+        {
+            case ToolKind.Wand:
+                Tolerance = Math.Clamp(Math.Round(Tolerance / 5) * 5 + dir * 5, 0, 100);
+                StatusMessage = $"Tolerance: {Tolerance:0}%";
+                break;
+            case ToolKind.Bucket:
+                GapJump = Math.Clamp(GapJump + dir, 0, 20);
+                StatusMessage = $"Gap Jump: {GapJump:0} px";
+                break;
+            case ToolKind.Brush or ToolKind.Eraser:
+                ToolOpacity = Math.Clamp(Math.Round(ToolOpacity / 5) * 5 + dir * 5, 1, 100);
+                StatusMessage = $"Opacity: {ToolOpacity:0}%";
+                break;
+            case ToolKind.Line:
+                LineJoints = Math.Clamp(JointCount + dir, 0, 12);
+                StatusMessage = $"Joints: {JointCount:0}";
+                break;
+            case ToolKind.Lasso:
+                LassoTypeIndex = LassoTypeIndex == 1 ? 0 : 1;
+                StatusMessage = $"Lasso type: {(LassoTypeIndex == 1 ? "Polygon" : "Freehand")}";
+                break;
+            case ToolKind.Picker:
+                SwitchBack = !SwitchBack;
+                StatusMessage = $"Switch back after pick: {(SwitchBack ? "on" : "off")}";
+                break;
+            default:
+                StatusMessage = $"{SelectedTool.Name} has no second quick setting yet";
+                break;
+        }
+    }
+
     public void AdjustMainSetting(int dir)
     {
         if (dir == 0) return;

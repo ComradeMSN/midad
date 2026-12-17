@@ -212,6 +212,15 @@ public partial class MainWindow : Window
             vm.PickSwatch(s, e.GetCurrentPoint(c).Properties.IsRightButtonPressed);
     }
 
+    private void LockColor_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: SwatchItem s } c && Vm is { } vm && e.GetCurrentPoint(c).Properties.IsRightButtonPressed)
+        {
+            vm.RemoveLockColor(s);
+            e.Handled = true;
+        }
+    }
+
     private void Hex_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) { Vm?.CommitHex(); e.Handled = true; }
@@ -335,6 +344,19 @@ public partial class MainWindow : Window
 
     private void LayerTree_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (e.GetCurrentPoint(LayerTree).Properties.IsRightButtonPressed)
+        {
+            // Right-click on the fold arrow opens the era's menu (per the user).
+            for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+                if (v is ToggleButton { Name: "PART_ExpandCollapseChevron" })
+                {
+                    var item = v.FindAncestorOfType<TreeViewItem>();
+                    var row = item?.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext == item.DataContext);
+                    if (row?.ContextMenu is { } menu) { menu.Open(row); e.Handled = true; }
+                    return;
+                }
+            return;
+        }
         if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) return;
         // Shift+click on an eye: show only this layer (again: everything back).
         for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())

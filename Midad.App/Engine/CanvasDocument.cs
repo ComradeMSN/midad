@@ -53,6 +53,9 @@ public sealed class CanvasDocument : IDisposable
     /// <summary>Raised (UI thread) when the layer stack or a layer's look changed: redraw everything.</summary>
     public event Action? StackChanged;
 
+    /// <summary>Per-map tool settings (per the user: sizes and Border-Lock colours are remembered with the map).</summary>
+    public MapSettings Settings { get; set; } = new();
+
     // ---------------- Layer tree ----------------
 
     private readonly HashSet<LayerNode> _hooked = new();
@@ -384,4 +387,14 @@ public sealed class CanvasDocument : IDisposable
         _overview?.Dispose();
         _overviewBmp?.Dispose();
     }
+}
+
+/// <summary>Tool settings saved inside each .midad.</summary>
+public sealed class MapSettings
+{
+    public double? BrushSize { get; set; }
+    public double? EraserSize { get; set; }
+    public double? LineSize { get; set; }
+    /// <summary>Extra Border-Lock colours, "#RRGGBB".</summary>
+    public List<string> LockColors { get; set; } = [];
 }

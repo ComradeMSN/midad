@@ -70,6 +70,7 @@ public partial class MainWindowViewModel
         HookLayerUndo();
         IgnoreLayerChangesThisTick();
         foreach (var e in value.Eras) e.IsExpanded = false; // per the user: eras start folded
+        ApplyMapSettings(value);
         OnPropertyChanged(nameof(EraLayers));
         OnPropertyChanged(nameof(GlobalLayers));
         OnPropertyChanged(nameof(CurrentLayers));
@@ -448,7 +449,10 @@ public partial class MainWindowViewModel
         _soloNode = n;
         var era = n.IsEra ? n : n.Parent;
         if (era is { IsEra: true }) SetActiveEra(era);
-        foreach (var l in Document.RasterLayers())
+        // Per the user: only the stack it is in (eras or Global Stack); topography and other global layers stay.
+        static LayerNode Top(LayerNode x) { while (x.Parent != null) x = x.Parent; return x; }
+        var inEras = Document.Eras.Contains(Top(n));
+        foreach (var l in Document.RasterLayers().Where(l => Document.Eras.Contains(Top(l)) == inEras))
             l.IsVisible = n.IsEra ? l.Parent == n : l == n;
         n.IsVisible = true;
         StatusMessage = $"Showing only {n.Name}. Shift+click its eye again to bring the others back";

@@ -251,7 +251,7 @@ public partial class MainWindowViewModel
 
     partial void OnLineJointsChanged(double value) => RefreshPendingLine(resample: true);
     partial void OnLineTypeIndexChanged(int value) => RefreshPendingLine(resample: false);
-    partial void OnLineSizeChanged(double value) => RefreshPendingLine(resample: false);
+    partial void OnLineSizeChanged(double value) { RefreshPendingLine(resample: false); Document.Settings.LineSize = value; }
     partial void OnLineStyleIndexChanged(int value) => RefreshPendingLine(resample: false);
 
     /// <summary>Pin dot diameter = 25 / 9 of the line width (the user's example: 9 px line, 25 px dot).</summary>

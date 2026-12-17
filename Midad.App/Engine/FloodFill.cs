@@ -51,7 +51,7 @@ public static unsafe class FloodFill
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private static bool IsLockedPixel(uint c) => c == 0xFF000000u || c == 0xFFFF0000u; // opaque black, opaque red
+    private static bool IsLockedPixel(uint c) => BorderLock.IsLocked(c);
 
     /// <summary>Lazily computed bit mask of the pixels that match the seed colour.</summary>
     private sealed class MatchPlane(TileBuffer layer, uint seed, int limit, bool lockOn)

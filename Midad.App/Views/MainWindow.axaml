@@ -17,11 +17,18 @@
     </Style>
     <!-- Bigger expand arrow for era folders, easy to hit -->
     <Style Selector="TreeView.layers TreeViewItem /template/ ToggleButton#PART_ExpandCollapseChevron">
-      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="MinWidth" Value="36" />
       <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="ToolTip.Tip" Value="Open / fold. Right-click for the era's menu" />
+    </Style>
+    <Style Selector="TreeView.layers TreeViewItem /template/ ToggleButton#PART_ExpandCollapseChevron Path">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="StrokeThickness" Value="2" />
     </Style>
     <Style Selector="TreeView.layers TreeViewItem /template/ Border#PART_ExpandCollapseChevronContainer">
-      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="MinWidth" Value="36" />
     </Style>
     <Style Selector="Border.row">
       <Setter Property="Background" Value="Transparent" />
@@ -29,7 +36,7 @@
     </Style>
     <Style Selector="Border.row.activeEra">
       <Setter Property="Background" Value="{StaticResource ActiveEraBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{Binding BarBrush}" />
     </Style>
     <!-- Tooltips open above buttons, never on top of the neighbouring icons -->
     <Style Selector="Button.flat, ToggleButton.flat, RadioButton.seg">
@@ -220,8 +227,21 @@
             <StackPanel Classes="opt" IsVisible="{Binding ShowHardEdge}" ToolTip.Tip="On: crisp pixels with no soft edge (best for borders). Off: a 1px soft edge.">
               <CheckBox Classes="compact" Content="Hard Edge" IsChecked="{Binding HardEdge}" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowBorderLock}" ToolTip.Tip="Protects pure black (#000000) and pure red (#FF0000) border pixels from being painted or filled over.">
-              <CheckBox Classes="compact" Content="Border-Lock" IsChecked="{Binding BorderLock}" />
+            <StackPanel Classes="opt" IsVisible="{Binding ShowBorderLock}" Spacing="3">
+              <CheckBox Classes="compact" Content="Border-Lock" IsChecked="{Binding BorderLock}"
+                        ToolTip.Tip="Protects black (#000000) and red (#FF0000) borders, and the colours you add, from being painted or filled over. Even at 100% tolerance a fill stops at them; only Gap Jump crosses them." />
+              <ItemsControl ItemsSource="{Binding LockColors}" VerticalAlignment="Center">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Width="14" Height="14" Background="{Binding Brush}" BorderBrush="#FFFFFF" BorderThickness="1" ToolTip.Tip="{Binding Tip}" PointerPressed="LockColor_Pressed" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="flat" Width="20" Height="20" Command="{Binding AddLockColorCommand}"
+                      ToolTip.Tip="Add the primary colour to Border-Lock (pick the sea or any colour with the Color Picker first). Saved with the map. Right-click a chip to remove it.">
+                <Path Classes="icon" Data="{x:Static m:Icons.Plus}" />
+              </Button>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowPattern}">
               <TextBlock Classes="lbl" Text="Fill" />
@@ -525,15 +545,16 @@
                   <Grid ColumnDefinitions="24,48,20,*,Auto,22" Margin="0,0,4,0">
                     <Panel>
                       <ToggleButton Classes="flat eye" Width="22" Height="22" IsChecked="{Binding IsVisible}" ToolTip.Tip="{Binding EyeTip}">
-                        <Path Classes="icon" Data="{Binding EyeIcon}" />
+                        <Path Classes="icon" Data="{Binding EyeIcon}" Stroke="{Binding EyeBrush}" Opacity="{Binding EyeOpacity}" StrokeThickness="{Binding EyeStroke}" />
                       </ToggleButton>
-                      <Ellipse Width="7" Height="7" Fill="{Binding GroupBrush}" IsVisible="{Binding HasGroup}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,0"
-                               IsHitTestVisible="False" />
                     </Panel>
-                    <Border Grid.Column="1" Width="44" Height="28" Background="{StaticResource CheckerBrush}" BorderBrush="{Binding GroupBrush}" BorderThickness="1"
-                            ToolTip.Placement="Left" ToolTip.ShowDelay="300">
+                    <Border Grid.Column="1" Width="44" Height="28" Background="{StaticResource CheckerBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1"
+                            ToolTip.Placement="Left" ToolTip.HorizontalOffset="-110" ToolTip.ShowDelay="300">
                       <ToolTip.Tip>
-                        <Image Source="{Binding Thumbnail}" Width="240" Height="160" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <StackPanel Spacing="4" IsHitTestVisible="False">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" MaxWidth="240" TextTrimming="CharacterEllipsis" />
+                          <Image Source="{Binding Thumbnail}" Width="240" Height="160" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </StackPanel>
                       </ToolTip.Tip>
                       <Panel>
                         <Border Background="{Binding ThumbBrush}" Margin="3" IsVisible="{Binding !HasThumbnail}" />

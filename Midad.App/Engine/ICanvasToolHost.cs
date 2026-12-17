@@ -53,6 +53,8 @@ public interface ICanvasToolHost
 
     /// <summary>Alt+Wheel over the map: change the tool's main setting (size, mode, tolerance).</summary>
     void AdjustMainSetting(int direction);
+    /// <summary>Ctrl+Alt+Wheel: the tool's second setting (Wand: tolerance, Bucket: Gap Jump, Brush: opacity, ...).</summary>
+    void AdjustSecondSetting(int direction);
 
     void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers);
     void PointerDrag(double x, double y);

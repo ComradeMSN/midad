@@ -197,7 +197,9 @@ public class MapCanvasControl : Control
         base.OnPointerWheelChanged(e);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
-            ToolHost?.AdjustMainSetting(Math.Sign(e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X));
+            var dir = Math.Sign(e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X);
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) ToolHost?.AdjustSecondSetting(dir);
+            else ToolHost?.AdjustMainSetting(dir);
             AltUsedWithMouse?.Invoke();
             InvalidateVisual();
         }

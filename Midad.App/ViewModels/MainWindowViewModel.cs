@@ -105,9 +105,9 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool ShowLibrary => Has("Library");
 
     // Tool option values (UI only in Step 1.1; the engines arrive in later steps).
-    [ObservableProperty] private double _brushSize = 3;
+    [ObservableProperty] private double _brushSize = 9;
     [ObservableProperty] private double _eraserSize = 9;
-    [ObservableProperty] private double _lineSize = 2;
+    [ObservableProperty] private double _lineSize = 9;
     [ObservableProperty] private int _shapeIndex;
     [ObservableProperty] private double _toolOpacity = 100;
     [ObservableProperty] private bool _hardEdge = true;
@@ -115,7 +115,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private int _patternIndex;
     [ObservableProperty] private double _tolerance = 0;
     [ObservableProperty] private bool _contiguous = true;
-    [ObservableProperty] private double _gapJump = 1;
+    [ObservableProperty] private double _gapJump = 0;
     [ObservableProperty] private int _selModeIndex;
     [ObservableProperty] private int _lassoTypeIndex;
     [ObservableProperty] private int _sampleIndex;

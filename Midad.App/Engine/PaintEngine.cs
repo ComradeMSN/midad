@@ -13,8 +13,6 @@ public sealed record StrokeSettings(int Size, bool Square, double Opacity, bool 
 /// </summary>
 public sealed class Stroke
 {
-    /// <summary>Colours protected by Border-Lock (borders and frontlines).</summary>
-    public static readonly SKColor[] LockedColors = [SKColors.Black, new SKColor(255, 0, 0)];
 
     private const int T = TileBuffer.TileSize;
     private readonly TileBuffer _buf;
@@ -48,8 +46,7 @@ public sealed class Stroke
         _lastY = y;
     }
 
-    private static bool IsLocked(byte r, byte g, byte b, byte a) =>
-        a == 255 && LockedColors.Any(c => c.Red == r && c.Green == g && c.Blue == b);
+    private static bool IsLocked(byte r, byte g, byte b, byte a) => BorderLock.IsLocked(r, g, b, a);
 
     /// <summary>Pixel-centre snapping: odd sizes centre on a pixel, even sizes on a pixel corner, so edges stay crisp.</summary>
     public static (double cx, double cy) SnapCenter(double x, double y, int size) =>
@@ -98,7 +95,7 @@ public sealed class Stroke
                         var o = ly * rowBytes + lx * 4;
                         byte ob = 0, og = 0, or = 0, oa = 0;
                         if (before != null) { ob = before[o]; og = before[o + 1]; or = before[o + 2]; oa = before[o + 3]; }
-                        if (_lockActive && oa == 255 && IsLocked(or, og, ob, oa)) continue;
+                        if (_lockActive && IsLocked(or, og, ob, oa)) continue;
 
                         cov[ci] = c;
                         var a = _s.Opacity * c / 255.0; // 0..1 effective strength

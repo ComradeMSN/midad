@@ -38,18 +38,48 @@ public partial class LayerNode : ObservableObject
 
     [ObservableProperty] private string _name;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(RoleSuffix))] private LayerRole _role;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip))] private bool _isVisible = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip), nameof(EyeOpacity))] private bool _isVisible = true;
+
+    partial void OnIsVisibleChanged(bool value) => NotifyChildrenEyes();
+
+    private void NotifyChildrenEyes()
+    {
+        foreach (var c in Children)
+        {
+            c.OnPropertyChanged(nameof(EyeTip));
+            c.OnPropertyChanged(nameof(EyeOpacity));
+            c.OnPropertyChanged(nameof(HiddenByParent));
+            c.NotifyChildrenEyes();
+        }
+    }
+
+    /// <summary>Like GIMP: switched on, but not drawn because a folder above it is hidden (eye drawn faded).</summary>
+    public bool HiddenByParent
+    {
+        get
+        {
+            for (var p = Parent; p != null; p = p.Parent) if (!p.IsVisible) return true;
+            return false;
+        }
+    }
+
+    public double EyeStroke => Group == 0 ? 1.25 : 1.75;
+    public double EyeOpacity => IsVisible && HiddenByParent ? 0.35 : 1;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(LockIcon), nameof(LockTip))] private bool _isLocked;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ModeTag), nameof(HasModeTag), nameof(ModeBrush))] private string _blendMode = "Normal";
     [ObservableProperty] private double _opacity = 100;
     [ObservableProperty] private bool _isEditing;
 
     /// <summary>One-at-a-time group (0 = none): showing one layer of a group hides the others.</summary>
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(GroupBrush), nameof(HasGroup), nameof(GroupTip))] private int _group;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(GroupBrush), nameof(HasGroup), nameof(GroupTip), nameof(EyeBrush), nameof(BarBrush), nameof(EyeStroke))] private int _group;
     public bool HasGroup => Group != 0;
     private static readonly string[] GroupColors = ["#E0A030", "#4FB0E0", "#D05AA0", "#60C060", "#B080F0", "#E06050"];
     public IBrush GroupBrush => new SolidColorBrush(Color.Parse(Group == 0 ? "#3D3D3D" : GroupColors[(Group - 1) % GroupColors.Length]));
     public string IconTip => IsEra ? (IsExpanded ? "Click to fold this era" : "Click to open this era") : "Layer";
+    /// <summary>Per the user: the eye itself takes the group colour (no extra dot).</summary>
+    public IBrush EyeBrush => Group == 0 ? new SolidColorBrush(Color.Parse("#D0D0D0")) : GroupBrush;
+    /// <summary>The active-era bar on the left takes the group colour too.</summary>
+    public IBrush BarBrush => Group == 0 ? new SolidColorBrush(Color.Parse("#5B9BD5")) : GroupBrush;
     public string GroupTip => $"Group {Group}: only one layer with this colour mark is shown at a time. Right-click to leave the group.";
 
     [ObservableProperty] private bool _isActiveEra;
@@ -65,7 +95,9 @@ public partial class LayerNode : ObservableObject
     private static readonly IBrush NormalTagBrush = new SolidColorBrush(Color.Parse("#6A6A6A"));
     private static readonly IBrush ModeTagBrush = new SolidColorBrush(Color.Parse("#8FB3D9"));
     public IBrush ModeBrush => HasModeTag ? ModeTagBrush : NormalTagBrush;
-    public string EyeTip => IsEra
+    public string EyeTip => IsVisible && HiddenByParent
+        ? "Switched on, but not shown because its era / folder is hidden (faded eye, like GIMP). Click to hide it"
+        : IsEra
         ? (IsVisible ? "Shown: click to hide this era" : "Hidden: click to show this era")
         : (IsVisible ? "Shown: click to hide this layer" : "Hidden: click to show this layer");
     public string LockTip => IsLocked ? "Locked: tools cannot change it. Click to unlock" : "Unlocked: click to lock, so tools cannot change it";

@@ -12,7 +12,25 @@ public partial class MainWindowViewModel
     /// <summary>True while a file is being read or written; painting and undo wait.</summary>
     [ObservableProperty] private bool _isBusy;
 
-    private Progress<double> ProgressFor(string verb) => new(f => { if (IsBusy) StatusMessage = $"{verb}... {f:P0}"; });
+    /// <summary>Progress text with an estimated time left (per the user), once there is enough to judge.</summary>
+    private Progress<double> ProgressFor(string verb)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        return new(f =>
+        {
+            if (!IsBusy) return;
+            var text = $"{verb}... {f:P0}";
+            var secs = sw.Elapsed.TotalSeconds;
+            if (f > 0.03 && secs > 1)
+            {
+                var left = TimeSpan.FromSeconds(secs / f * (1 - f));
+                text += left.TotalSeconds < 60 ? $"   Estimated time: {Math.Max(1, Math.Round(left.TotalSeconds))} s left"
+                                               : $"   Estimated time: {(int)left.TotalMinutes} min {left.Seconds} s left";
+            }
+            else text += "   Estimated time: working it out...";
+            StatusMessage = text;
+        });
+    }
 
     public async Task OpenAsync(string path)
     {
