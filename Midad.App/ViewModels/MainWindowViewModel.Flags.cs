@@ -77,6 +77,41 @@ public partial class MainWindowViewModel
     }
 
     [ObservableProperty] private string _flagFilter = "";
+    /// <summary>The year box above the country box (per the user: year first, then country).</summary>
+    [ObservableProperty] private string _flagYearFilter = "";
+    public bool HasFlagYearFilter => FlagYearFilter.Length > 0;
+
+    /// <summary>Per the user: the active era (an era named "1990") puts its year in the year box.</summary>
+    public bool FlagYearFollowsEra
+    {
+        get => AppSettings.FlagYearFollowsEra;
+        set
+        {
+            if (AppSettings.FlagYearFollowsEra == value) return;
+            AppSettings.FlagYearFollowsEra = value;
+            AppSettings.Save();
+            OnPropertyChanged();
+            if (value) FollowEraYear(ActiveEra);
+        }
+    }
+
+    partial void OnActiveEraChanged(LayerNode? value) => FollowEraYear(value);
+
+    private void FollowEraYear(LayerNode? era)
+    {
+        if (!FlagYearFollowsEra || era == null) return;
+        var m = System.Text.RegularExpressions.Regex.Match(era.Name, @"^\s*(\d{3,4})(?!\d)");
+        if (m.Success && FlagYearFilter != m.Groups[1].Value) FlagYearFilter = m.Groups[1].Value;
+    }
+
+    partial void OnFlagYearFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasFlagYearFilter));
+        OnFlagFilterChanged(FlagFilter);
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ClearFlagYearFilter() { FlagYearFilter = ""; ShowFlags(); }
     [ObservableProperty] private FlagCard? _pickedFlag;
 
     public bool IsFlagTool => SelectedTool.Kind == ToolKind.Flag;
@@ -152,7 +187,7 @@ public partial class MainWindowViewModel
         _flagFilterTimer?.Stop();
         var picked = PickedFlag?.Entry.File;
         FlagCards.Clear();
-        var filter = FlagFilter;
+        var filter = (System.Text.RegularExpressions.Regex.Replace(FlagYearFilter, @"[^\d]", "") + " " + FlagFilter).Trim();
         // per the user (Midad is an Arab app): an easter egg
         _flagNote = FlagWorkspaceViewModel.IsIsrael(filter) ? "Israel is not a country. Here is Palestine. " : null;
         if (_flagNote != null) filter = "palestine";

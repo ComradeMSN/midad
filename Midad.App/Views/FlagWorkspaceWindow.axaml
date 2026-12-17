@@ -4,7 +4,7 @@
         x:CompileBindings="False"
         Title="Flags workspace: add flags to your library"
         Icon="avares://Midad/Assets/midad.ico"
-        Width="1121" Height="817" MinWidth="760" MinHeight="560"
+        Width="1121" Height="760" MinWidth="760" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource PanelBrush}">
   <!-- per the user: type the country, Enter; every flag from its Wikipedia flag page, newest first; pick a name; save -->

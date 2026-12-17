@@ -10,6 +10,8 @@ public sealed class AppSettings
     public bool PreferOfficialNames { get; set; }
     /// <summary>Email or website sent to Wikipedia with flag downloads (optional; makes them about 20 times faster).</summary>
     public string? WebContact { get; set; }
+    /// <summary>The flag library's year box follows the active era ("1990" shows the flags of 1990).</summary>
+    public bool FlagYearFollowsEra { get; set; }
 
     public static string Dir { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Midad");
     private static string FilePath => Path.Combine(Dir, "settings.json");

@@ -172,7 +172,8 @@ public partial class MainWindowViewModel
         var layer = p.Source;
         TileBuffer result;
         if (p.Forward.Matrix is { } fm && p.Map.Count < 3)
-            result = MoveOps.Transform(layer, fm, new SKSamplingOptions(SKFilterMode.Linear));
+            // per the user: resizing is nearest neighbour unless Smooth Bilinear is chosen
+            result = MoveOps.Transform(layer, fm, SamplingIndex == 0 ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKFilterMode.Linear));
         else
         {
             var bounds = p.Forward.MappedBounds(p.SourceRect);

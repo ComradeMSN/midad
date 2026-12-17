@@ -538,8 +538,23 @@
                   </Button>
                   <TextBlock Text="Flag Library" Classes="lbl" HorizontalAlignment="Left" VerticalAlignment="Center" />
                 </DockPanel>
-                <Grid ToolTip.Tip="Type a country to see all its flags (newest first), a year to see the flags in use that year, or a word like ba'athist or monarchy">
+                <DockPanel ToolTip.Tip="A year: the flags in use that year">
+                  <ToggleButton DockPanel.Dock="Right" Classes="flat" Width="24" Height="22" Padding="0" Margin="4,0,0,0" IsChecked="{Binding FlagYearFollowsEra}"
+                                ToolTip.Tip="Follow the era: selecting an era named by a year (1990) puts that year here">
+                    <Path Classes="icon" Data="{x:Static m:Icons.Pin}" />
+                  </ToggleButton>
+                  <Grid>
+                    <TextBox Classes="num" Text="{Binding FlagYearFilter}" Padding="8,3,22,3" />
+                    <TextBlock Text="Year" Opacity="0.45" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="{Binding !HasFlagYearFilter}" />
+                    <Button Classes="flat" HorizontalAlignment="Right" VerticalAlignment="Center" Width="20" Height="20" Padding="0" Margin="0,0,2,0"
+                            IsVisible="{Binding HasFlagYearFilter}" Command="{Binding ClearFlagYearFilterCommand}" ToolTip.Tip="Clear the year">
+                      <Path Classes="icon" Data="{x:Static m:Icons.Close}" />
+                    </Button>
+                  </Grid>
+                </DockPanel>
+                <Grid ToolTip.Tip="Type a country to see all its flags (newest first), or a word like ba'athist or monarchy">
                   <TextBox Classes="num" Text="{Binding FlagFilter}" Padding="24,3,22,3" />
+                  <TextBlock Text="Country" Opacity="0.45" FontSize="11" Margin="26,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="{Binding !HasFlagFilter}" />
                   <Path Classes="icon" Data="{x:Static m:Icons.Search}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0" IsHitTestVisible="False" Opacity="0.6" />
                   <Button Classes="flat" HorizontalAlignment="Right" VerticalAlignment="Center" Width="20" Height="20" Padding="0" Margin="0,0,2,0"
                           IsVisible="{Binding HasFlagFilter}" Command="{Binding ClearFlagFilterCommand}" ToolTip.Tip="Clear the search">
