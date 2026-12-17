@@ -79,6 +79,9 @@ public partial class MainWindowViewModel
     [ObservableProperty] private string _flagFilter = "";
     /// <summary>The year box above the country box (per the user: year first, then country).</summary>
     [ObservableProperty] private string _flagYearFilter = "";
+    /// <summary>Per the user: a toggle to show only countries (no provinces / regions).</summary>
+    [ObservableProperty] private bool _flagCountriesOnly;
+    partial void OnFlagCountriesOnlyChanged(bool value) => ShowFlags();
     public bool HasFlagYearFilter => FlagYearFilter.Length > 0;
 
     /// <summary>Per the user: the active era (an era named "1990") puts its year in the year box.</summary>
@@ -194,13 +197,14 @@ public partial class MainWindowViewModel
         var words = filter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var hasYear = words.Any(w => int.TryParse(w, out _));
         var hasName = words.Any(w => !int.TryParse(w, out _));
-        var hits = Library.Filter(filter).ToList();
+        // per the user: national flags first, provinces after them (one list, a province rarely has more than one flag)
+        var hits = Library.Filter(filter).Where(e => !FlagCountriesOnly || e.Kind != "province").OrderBy(e => e.Kind == "province" ? 1 : 0).ToList();
         _flagMatches = hits.Count;
         var missing = new List<FlagCard>();
         foreach (var e in hits.Take(MaxFlagCards))
         {
             var path = Library.PathOf(e);
-            var card = new FlagCard(e, _thumbCache.TryGetValue(path, out var c) ? c.Thumb : null, Library.PeriodOf(e), showTitle: hasYear, showPeriod: !hasYear || hasName);
+            var card = new FlagCard(e, _thumbCache.TryGetValue(path, out var c) ? c.Thumb : null, Library.PeriodOf(e), showTitle: hasYear || e.Kind == "province", showPeriod: !hasYear || hasName);
             if (!_thumbCache.ContainsKey(path)) missing.Add(card);
             FlagCards.Add(card);
             if (e.File == picked) PickedFlag = card;
@@ -210,7 +214,7 @@ public partial class MainWindowViewModel
         FlagGroup? group = null;
         foreach (var card in FlagCards)
         {
-            var title = hasYear ? "" : card.Title;
+            var title = card.Entry.Kind == "province" ? "Provinces and regions" : hasYear ? "" : card.Title;
             if (group == null || !group.Title.Equals(title, StringComparison.OrdinalIgnoreCase)) FlagGroups.Add(group = new FlagGroup(title));
             group.Cards.Add(card);
         }
