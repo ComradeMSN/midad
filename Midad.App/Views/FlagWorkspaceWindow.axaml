@@ -25,7 +25,6 @@
         <TextBlock Classes="lbl" Text="Also show" VerticalAlignment="Center" />
         <CheckBox Content="Political" IsChecked="{Binding ShowPolitical}" ToolTip.Tip="Parties, movements, rebel groups" />
         <CheckBox Content="Provinces and states" IsChecked="{Binding ShowProvinces}" ToolTip.Tip="Governorates, provinces, states, cities (and their own Wikipedia pages)" />
-        <CheckBox Content="Ensigns, standards, other" IsChecked="{Binding ShowOther}" ToolTip.Tip="Military, naval, royal and presidential flags, government offices" />
       </StackPanel>
     </DockPanel>
 

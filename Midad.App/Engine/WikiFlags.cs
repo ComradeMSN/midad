@@ -56,8 +56,16 @@ public sealed record WikiFlag(string Country, string FileTitle, int? From, int? 
         }
     }
 
-    /// <summary>"1922 to 1953", "1984 to now", "" when unknown.</summary>
-    public string Period => Format(From, To, Current);
+    /// <summary>The separate periods of a flag used more than once (Syria's 1930 flag: 1930–1958, 1961–1963); empty for one period.</summary>
+    public IReadOnlyList<(int From, int? To)> Periods { get; init; } = [];
+
+    /// <summary>"1922 to 1953", "1984 to now", "1930 to 1958, 1961 to 1963", "" when unknown.</summary>
+    public string Period => Periods.Count > 1 ? string.Join(", ", Periods.Select(p => Format(p.From, p.To, p.To == null))) : Format(From, To, Current);
+
+    /// <summary>Whether the flag was in use in that year.</summary>
+    public bool UsedIn(int year) => Periods.Count > 1
+        ? Periods.Any(p => p.From <= year && year <= (p.To ?? DateTime.Now.Year))
+        : From <= year && year <= (To ?? (Current ? DateTime.Now.Year : From));
 
     public static string Format(int? from, int? to, bool current) => (from, to) switch
     {
@@ -79,7 +87,15 @@ public static class WikiFlags
 
     private static HttpClient CreateClient()
     {
-        return new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        // compressed answers (pages are about 9x smaller), a few connections at once, no endless waits
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            MaxConnectionsPerServer = 3,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+        };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
     }
 
     // icons and pictures on the page that are not flags
@@ -135,40 +151,57 @@ public static class WikiFlags
     {
         var place = await ResolveAsync(input, ct);
         if (place == null) return new FlagSearch(input.Trim(), null, [], [], []);
-        var lists = new List<List<WikiFlag>>();
+        if (Searches.TryGetValue(place.Name, out var known)) return known;
+        // the country's states before it (one Wikidata query) while the pages come in
+        var linTask = withWikidata && place.Qid != null ? LineageAsync(place.Qid, place.Name, ct) : Task.FromResult<Lineage?>(null);
+        var fetched = await Task.WhenAll(place.Pages.Select(async p => (p.Kind, Page: await PageAsync(p.Title, ct))));
         var read = new List<string>();
-        var sub = new List<string>();
-        var extra = new List<string>();
-        foreach (var (title, kind) in place.Pages)
+        var pages = new List<ReadPage>();
+        var article = new List<WikiFlag>();
+        foreach (var (kind, (got, html)) in fetched)
         {
-            var (got, html) = await PageAsync(title, ct);
             if (html == null || read.Contains(got!)) continue;
             read.Add(got!);
-            if (kind == PageKind.Article) { lists.Add(ParseArticle(place.Name, html, place.Start, place.End)); continue; }
-            var links = new List<(FlagKind Kind, string Title)>();
-            lists.Add(Parse(place.Name, html, kind, links));
-            foreach (var (k, t) in links)
+            if (kind == PageKind.Article) { article.AddRange(ParseArticle(place.Name, html, place.Start, place.End)); continue; }
+            var (items, links) = FlagPage.Read(html);
+            pages.Add(new ReadPage(got!, kind, items, links));
+        }
+        // no page came (Wikipedia refused or is down): say so rather than show a part of the flags
+        if (read.Count == 0 && place.Pages.Count > 0)
+            throw new HttpRequestException("Wikipedia did not send the flag pages", null, System.Net.HttpStatusCode.TooManyRequests);
+        var loaded = await linTask;
+        var lin = loaded ?? Lineage.Bare(place.Name);
+        var sorted = FlagSorter.Run(place.Name, lin, pages);
+        // "National flags: Main articles: Flag of North Korea, Flag of South Korea": their own pages too, when the
+        // country has no flag page of its own
+        if (!pages.Any(p => p.Kind == PageKind.Flag) && sorted.FlagPages.Count > 0)
+        {
+            var more = await Task.WhenAll(sorted.FlagPages.Where(t => !read.Contains(t, StringComparer.OrdinalIgnoreCase)).Take(3).Select(t => PageAsync(t, ct)));
+            foreach (var (got, html) in more)
             {
-                if (k == FlagKind.Subdivision && !sub.Contains(t)) sub.Add(t);
-                if (k == FlagKind.National && t.StartsWith("Flag of", StringComparison.OrdinalIgnoreCase) && !extra.Contains(t)) extra.Add(t);
+                if (html == null || read.Contains(got!)) continue;
+                read.Add(got!);
+                var (items, links) = FlagPage.Read(html);
+                pages.Add(new ReadPage(got!, PageKind.Flag, items, links));
             }
+            sorted = FlagSorter.Run(place.Name, lin, pages);
         }
-        // "National flags: Main articles: Flag of North Korea, Flag of South Korea": their own histories too, when
-        // the country has no flag page of its own (Germany's list links the German Empire's and East Germany's pages)
-        if (place.Pages.Any(p => p.Kind == PageKind.Flag)) extra.Clear();
-        foreach (var t in extra.Take(3))
-        {
-            if (read.Contains(t, StringComparer.OrdinalIgnoreCase)) continue;
-            var (got, html) = await PageAsync(t, ct);
-            if (html == null || read.Contains(got!)) continue;
-            read.Add(got!);
-            lists.Add(Parse(place.Name, html, PageKind.Flag));
-        }
-        var flags = AssignOwners(MergePages(lists), place.Name, []);
-        if (withWikidata)
-            try { flags = Combine(flags, await WikidataFlagsAsync(place.Name, ct), place.Name); }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException) { }
-        return new FlagSearch(place.Name, place.Qid, FixCurrent(flags), read, sub);
+        // no flag page at all: the flag in the country's own article ("Arab Islamic Republic")
+        var flags = sorted.Flags.Any(f => f.Kind == FlagKind.National) ? sorted.Flags : FixCurrent(article.Concat(sorted.Flags).ToList());
+        var result = new FlagSearch(place.Name, place.Qid, flags, read, sorted.SubPages);
+        if (flags.Count > 0 && loaded != null) Searches[place.Name] = result;
+        return result;
+    }
+
+    // searches already made this session (a second search for the same country is instant)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, FlagSearch> Searches = new(StringComparer.OrdinalIgnoreCase);
+
+    // the lineage, or none when Wikidata is slow or down (the pages alone still give the flags)
+    private static async Task<Lineage?> LineageAsync(string qid, string name, CancellationToken ct)
+    {
+        try { return await Lineage.LoadAsync(qid, name, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException
+            or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
     }
 
     /// <summary>Names the flags that belonged to another state after it (see OwnerOf).</summary>
@@ -902,12 +935,21 @@ public static class WikiFlags
 
     private static async Task<(string? Title, string? Html)> PageAsync(string title, CancellationToken ct)
     {
-        var url = "https://en.wikipedia.org/w/api.php?action=parse&prop=text&format=json&formatversion=2&redirects=1&page=" + Uri.EscapeDataString(title);
+        var url = "https://en.wikipedia.org/w/api.php?action=parse&prop=text&format=json&formatversion=2&redirects=1&disableeditsection=1&disablelimitreport=1&disabletoc=1&page="
+            + Uri.EscapeDataString(title);
         for (var attempt = 0; ; attempt++)
         {
-            using var resp = await GetPacedAsync(url, ct);
-            if ((int)resp.StatusCode == 429 && attempt < 5) { await Task.Delay(resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5 + attempt * 10), ct); continue; }
-            resp.EnsureSuccessStatusCode();
+            HttpResponseMessage resp;
+            try { resp = await GetPacedAsync(url, ct); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                // a page that does not come is skipped (the others still give their flags)
+                if (attempt < 1) continue;
+                return (null, null);
+            }
+            using var _ = resp;
+            if ((int)resp.StatusCode == 429 && attempt < 1) { await Task.Delay(Clamp(resp.Headers.RetryAfter?.Delta, 5), ct); continue; }
+            if (!resp.IsSuccessStatusCode) return (null, null);
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
             if (!doc.RootElement.TryGetProperty("parse", out var p)) return (null, null);
             return (p.GetProperty("title").GetString(), p.GetProperty("text").GetString());
@@ -948,6 +990,13 @@ public static class WikiFlags
         return await Http.SendAsync(req, ct);
     }
 
+    // Retry-After, at most 15 s (no endless waiting)
+    private static TimeSpan Clamp(TimeSpan? retryAfter, int fallbackSeconds)
+    {
+        var w = retryAfter ?? TimeSpan.FromSeconds(fallbackSeconds);
+        return w > TimeSpan.FromSeconds(15) ? TimeSpan.FromSeconds(15) : w < TimeSpan.Zero ? TimeSpan.Zero : w;
+    }
+
     /// <summary>A flag picture at this width; the original file when it is smaller than that.</summary>
     public static async Task<byte[]> PictureAsync(WikiFlag f, int width, CancellationToken ct = default)
     {
@@ -964,10 +1013,9 @@ public static class WikiFlags
         for (var attempt = 0; ; attempt++)
         {
             using var resp = await GetPacedAsync(url, ct);
-            if ((int)resp.StatusCode == 429 && attempt < 5)
+            if ((int)resp.StatusCode == 429 && attempt < 2)
             {
-                var wait = resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5 + attempt * 10);
-                await Task.Delay(wait > TimeSpan.FromSeconds(60) ? TimeSpan.FromSeconds(60) : wait, ct);
+                await Task.Delay(Clamp(resp.Headers.RetryAfter?.Delta, 5 + attempt * 5), ct);
                 continue;
             }
             resp.EnsureSuccessStatusCode();

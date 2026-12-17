@@ -73,7 +73,6 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     [ObservableProperty] private bool _preferOfficial;
     [ObservableProperty] private bool _hideProvinces = true;
     [ObservableProperty] private bool _hideOwned = true;
-    [ObservableProperty] private bool _showOther;
     /// <summary>Political flags (parties, movements, rebels; per the user: there when asked for).</summary>
     [ObservableProperty] private bool _showPolitical;
     /// <summary>The province / state flags box, the other way round from HideProvinces.</summary>
@@ -108,16 +107,11 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             var known = _all.Select(r => r.Flag.FileTitle).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var added = (await WikiFlags.SubdivisionFlagsAsync(pages, _countryEn, ct)).Where(f => !known.Contains(f.FileTitle)).Select(f => new FlagResult(f)).ToList();
             _all.AddRange(added);
-            IsBusy = false;
-            ApplyFilter();
-            IsBusy = true;
-            await LoadPreviews(added, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
         finally { IsBusy = false; ProgressText = ""; ApplyFilter(); }
     }
     partial void OnHideOwnedChanged(bool value) => ApplyFilter();
-    partial void OnShowOtherChanged(bool value) => ApplyFilter();
     partial void OnYearChanged(string value) => ApplyFilter();
 
     /// <summary>Start / end year, filled from the page and editable (per the user: type it when it is unknown).</summary>
@@ -139,6 +133,8 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         NameAr = value.Ar;
     }
 
+    private readonly HashSet<FlagResult> _previewAsked = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>The list as the boxes ask: provinces / other flags / flags already saved hidden, a year keeps the flags used then.</summary>
     public void ApplyFilter()
     {
@@ -150,11 +146,15 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             r.InLibrary = _library.FromSource(r.Flag.FileTitle, OwnerName(r.Flag)) != null;
             if (HideOwned && r.InLibrary) continue;
             if (HideProvinces && r.Flag.Kind == FlagKind.Subdivision) continue;
-            if (!ShowOther && r.Flag.Kind == FlagKind.Other) continue;
+            // per the user: no military, naval, royal or other flags at all
+            if (r.Flag.Kind == FlagKind.Other) continue;
             if (!ShowPolitical && r.Flag.Kind == FlagKind.Political) continue;
-            if (year != null && !(r.Flag.From <= year && (r.Flag.To ?? (r.Flag.Current ? DateTime.Now.Year : r.Flag.From)) >= year)) continue;
+            if (year != null && !r.Flag.UsedIn(year.Value)) continue;
             Results.Add(r);
         }
+        // pictures only for the flags shown (hidden ones are fetched when a box shows them)
+        var missing = Results.Where(r => r.Preview == null && _previewAsked.Add(r)).ToList();
+        if (missing.Count > 0 && _cts != null) _ = LoadPreviews(missing, _cts.Token);
         SelectedResult = keep != null && Results.Contains(keep) ? keep : Results.FirstOrDefault();
         var hidden = _all.Count - Results.Count;
         if (_all.Count > 0 && !IsBusy)
@@ -183,7 +183,8 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         Status = $"Looking for the flags of {name}...";
         try
         {
-            var found = await WikiFlags.SearchAsync(name, false, ct);
+            Progress = 15;
+            var found = await WikiFlags.SearchAsync(name, true, ct);
             var (country, flags) = (found.Name, found.Flags);
             _subPages = found.SubPages;
             if (ct.IsCancellationRequested) return;
@@ -195,31 +196,11 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             _countryEn = country;
             _countryAr = "";
             _acronyms = [];
+            _previewAsked.Clear();
             foreach (var f in flags) _all.Add(new FlagResult(f));
             IsBusy = false;
             ApplyFilter();
             IsBusy = true;
-            var previews = LoadPreviews(_all.ToList(), ct);
-            // then the flags the page does not show (Wikidata) and the Arabic names
-            Progress = 30;
-            ProgressText = "More flags from Wikidata...";
-            try
-            {
-                var extra = await WikiFlags.WikidataFlagsAsync(country, ct);
-                var combined = WikiFlags.FixCurrent(WikiFlags.Combine(_all.Select(r => r.Flag).ToList(), extra, country));
-                var known = _all.ToDictionary(r => r.Flag.FileTitle, StringComparer.OrdinalIgnoreCase);
-                var added = new List<FlagResult>();
-                _all.Clear();
-                foreach (var f in combined)
-                {
-                    if (known.TryGetValue(f.FileTitle, out var r) && r.Flag == f) _all.Add(r);
-                    else { var nr = new FlagResult(f) { Preview = known.TryGetValue(f.FileTitle, out var o) ? o.Preview : null }; _all.Add(nr); if (nr.Preview == null) added.Add(nr); }
-                }
-                IsBusy = false; ApplyFilter(); IsBusy = true;
-                await previews;
-                previews = LoadPreviews(added, ct);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { }
             Progress = 60;
             ProgressText = "Arabic names...";
             var n = await NamesOf(country, ct);
@@ -229,9 +210,12 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             _ = FillNames(SelectedResult);
             Progress = 70;
             ProgressText = "Pictures...";
-            await previews;
         }
         catch (OperationCanceledException) { return; }
+        catch (HttpRequestException ex) when ((int?)ex.StatusCode == 429)
+        {
+            Status = "Wikipedia asks Midad to slow down. Try again in a minute (an email or website in the box below raises the limit).";
+        }
         catch (HttpRequestException)
         {
             Status = "Could not reach Wikipedia (no internet?). Flags already in the library still work.";
