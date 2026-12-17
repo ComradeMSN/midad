@@ -293,6 +293,7 @@ public static class WikiFlags
         finally { Gate.Release(); }
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.UserAgent.ParseAdd(UserAgent);
+        req.Headers.Accept.ParseAdd("*/*"); // Wikimedia refuses requests that have no Accept header
         return await Http.SendAsync(req, ct);
     }
 
