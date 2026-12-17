@@ -111,22 +111,39 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Move) { MoveUp(_lastMoveX, _lastMoveY); return; }
         if (_liveDragging) { LiveDragEnd(); return; }
         if (_session == null) return;
-        var cmd = _session.Commit(_strokeName);
+        IUndoCommand? cmd = _session.Commit(_strokeName);
+        if (_strokeExtra.Count > 0)
+        {
+            if (cmd != null) _strokeExtra.Add(cmd);
+            cmd = new CompositeCommand(_strokeName, _strokeExtra.ToList());
+            _strokeExtra.Clear();
+        }
         if (cmd != null) Document.History.Push(cmd);
         _stroke = null;
         _session = null;
-        AfterEdit(cmd != null ? $"{_strokeName} stroke ({cmd.TileCount} tile{(cmd.TileCount == 1 ? "" : "s")})" : "Nothing changed");
+        AfterEdit(cmd is TileDiffCommand td ? $"{_strokeName} stroke ({td.TileCount} tile{(td.TileCount == 1 ? "" : "s")})" : cmd != null ? $"{_strokeName} stroke" : "Nothing changed");
     }
 
     private double _lastMoveX, _lastMoveY;
+    private readonly List<IUndoCommand> _strokeExtra = new();
 
     private void BeginStroke(double x, double y, Color color, bool erase, int size, string name)
     {
         if (LayerLocked()) return;
         _strokeName = name;
-        _session = new TileEditSession(Document.Layer);
+        var buffer = Document.Layer;
+        _strokeExtra.Clear();
+        if (!erase && PatternIndex == 1 && SelectedTool.Kind == ToolKind.Brush && StripeTarget() is { } t)
+        {
+            // Pattern: Stripes: the flat colour goes into the striped layer (per spec 6.3)
+            if (t.Created != null) _strokeExtra.Add(t.Created);
+            if (RestyleStripes(t.Target) is { } r) _strokeExtra.Add(r);
+            buffer = t.Target.Pixels!;
+            _strokeName = "Stripes Brush";
+        }
+        _session = new TileEditSession(buffer);
         var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase, Clip);
-        _stroke = new Stroke(Document.Layer, settings, _session, x, y);
+        _stroke = new Stroke(buffer, settings, _session, x, y);
         CanvasInvalidated?.Invoke();
     }
 

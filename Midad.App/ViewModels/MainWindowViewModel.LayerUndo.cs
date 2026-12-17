@@ -17,7 +17,7 @@ public partial class MainWindowViewModel
     private static readonly string[] TrackedProps =
     [
         nameof(LayerNode.IsVisible), nameof(LayerNode.Opacity), nameof(LayerNode.BlendMode), nameof(LayerNode.Name),
-        nameof(LayerNode.IsLocked), nameof(LayerNode.Group), nameof(LayerNode.IsActiveEra), nameof(LayerNode.Role),
+        nameof(LayerNode.IsLocked), nameof(LayerNode.Group), nameof(LayerNode.IsActiveEra), nameof(LayerNode.Role), nameof(LayerNode.Stripes),
     ];
 
     private readonly List<PropChange> _pendingProps = new();

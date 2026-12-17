@@ -269,6 +269,7 @@ public static class DocumentIO
         public string? Folder { get; set; }
         public List<ManifestNode>? Children { get; set; }
         public GlowSettings? Glow { get; set; }
+        public StripeStyle? Stripes { get; set; }
     }
 
     private sealed record ManifestV1Layer(string Name, string Folder);
@@ -302,6 +303,7 @@ public static class DocumentIO
                 Name = n.Name, Role = n.Role.ToString(), Visible = n.IsVisible, Locked = n.IsLocked, Opacity = n.Opacity,
                 Blend = n.BlendMode, Expanded = n.IsExpanded, ActiveEra = n.IsActiveEra, Group = n.Group,
                 Glow = n.Role == LayerRole.Glow ? n.Glow : null,
+                Stripes = n.Stripes,
             };
             if (n.Pixels != null)
             {
@@ -396,6 +398,7 @@ public static class DocumentIO
                 {
                     IsVisible = n.Visible, IsLocked = n.Locked, Opacity = n.Opacity, BlendMode = n.Blend, IsExpanded = n.Expanded, IsActiveEra = n.ActiveEra, Group = n.Group,
                     Glow = n.Glow,
+                    Stripes = n.Stripes,
                 };
                 if (n.Folder != null)
                 {

@@ -252,9 +252,28 @@
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
                 <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Solid colour." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Grid Width="16" Height="16"><Path Classes="iconfill" Data="{x:Static m:Icons.FillSolid}" /></Grid></RadioButton>
-                <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Occupation stripes (arrives in Phase 2; solid for now)." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.FillStripes}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Occupation stripes: the colour goes into a striped layer above this one (made the first time). Width, gap, angle and colours stay editable: select the striped layer and change them." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.FillStripes}" /></RadioButton>
               </StackPanel>
               </Border>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowStripeOptions}" Spacing="3">
+              <TextBlock Classes="lbl" Text="Stripe" />
+              <c:NumericStepper Width="50" Minimum="1" Maximum="200" Value="{Binding StripeWidth}" ToolTip.Tip="Stripe width in pixels" />
+              <TextBlock Classes="lbl" Text="Gap" />
+              <c:NumericStepper Width="50" Minimum="0" Maximum="200" Value="{Binding StripeGap}" ToolTip.Tip="See-through gap between stripes, in pixels (0 = no gap)" />
+              <TextBlock Classes="lbl" Text="Angle" />
+              <c:NumericStepper Width="54" Minimum="-180" Maximum="180" Value="{Binding StripeAngle}" ToolTip.Tip="Stripe angle in degrees" />
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Classes="seg" GroupName="stripecolors" Padding="6,0" Content="1" ToolTip.Tip="One colour: stripes of the paint colour, then a gap" IsChecked="{Binding StripeColorsIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                  <RadioButton Classes="seg" GroupName="stripecolors" Padding="6,0" Content="2" ToolTip.Tip="Two colours: paint colour, colour 2, then a gap" IsChecked="{Binding StripeColorsIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+                  <RadioButton Classes="seg" GroupName="stripecolors" Padding="6,0" Content="3" ToolTip.Tip="Three colours: paint colour, colour 2, colour 3, then a gap" IsChecked="{Binding StripeColorsIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}" />
+                </StackPanel>
+              </Border>
+              <Button Classes="flat" Width="18" Height="18" Padding="0" Background="{Binding StripeColor2Brush}" BorderBrush="#FFFFFF" BorderThickness="1"
+                      Command="{Binding StripeColor2FromPrimaryCommand}" ToolTip.Tip="Stripe colour 2: click to set it to your paint colour" />
+              <Button Classes="flat" Width="18" Height="18" Padding="0" Background="{Binding StripeColor3Brush}" BorderBrush="#FFFFFF" BorderThickness="1"
+                      Command="{Binding StripeColor3FromPrimaryCommand}" ToolTip.Tip="Stripe colour 3: click to set it to your paint colour" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowSample}">
               <TextBlock Classes="lbl" Text="Sample" />

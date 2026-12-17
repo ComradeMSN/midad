@@ -3,7 +3,7 @@ using SkiaSharp;
 namespace Midad.Engine;
 
 /// <summary>One raster layer as the compositor sees it: pixels, opacity (0-255) and blend mode.</summary>
-public readonly record struct RenderLayer(TileBuffer Buffer, byte Alpha, SKBlendMode Blend);
+public readonly record struct RenderLayer(TileBuffer Buffer, byte Alpha, SKBlendMode Blend, StripeStyle? Stripes = null);
 
 /// <summary>Layer blend modes by name (the names Paint.NET uses), and how Skia draws them.</summary>
 public static class LayerBlend

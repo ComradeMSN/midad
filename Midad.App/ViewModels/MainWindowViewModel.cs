@@ -72,6 +72,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         foreach (var t in Tools) t.IsSelected = t == value;
         foreach (var name in AllOptionNames) OnPropertyChanged("Show" + name);
+        OnPropertyChanged(nameof(ShowStripeOptions));
         OnPropertyChanged(nameof(SizeMax));
         OnPropertyChanged(nameof(ActiveSize));
         StatusMessage = $"{value.Name} tool";

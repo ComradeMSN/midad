@@ -52,6 +52,7 @@ public partial class MainWindowViewModel
     partial void OnSelectedLayerChanged(LayerNode? value)
     {
         SyncGlowPanel();
+        LoadStripeOptions(value);
         if (value == null) return;
         if (value.Pixels is { } px && px != Document.Layer)
         {

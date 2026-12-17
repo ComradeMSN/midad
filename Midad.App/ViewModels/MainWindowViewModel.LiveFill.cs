@@ -27,11 +27,13 @@ public partial class MainWindowViewModel
         public required TileBuffer Layer;
         public IUndoCommand? Cmd;                  // the result currently in the history
         public bool Cancelled;                     // Esc while it was being worked out
+        public LayerNode? StripeNode;              // the striped layer a stripes fill made
     }
 
     private static readonly HashSet<string> LiveProps =
         [nameof(Tolerance), nameof(Contiguous), nameof(GapJump), nameof(SelModeIndex), nameof(BorderLock),
          nameof(ToolOpacity), nameof(PrimaryColor), nameof(SecondaryColor), nameof(PatternIndex)];
+    // (the stripe settings redo a live bucket fill from StripeOptionChanged)
 
     private LiveFill? _live;
     private bool _liveRunning, _liveAgain, _liveDragging;
@@ -156,6 +158,7 @@ public partial class MainWindowViewModel
         var clip = live.BaseSelection;
         // The region must be found on the pixels as they were before this fill.
         TakeLiveOff(live);
+        if (PatternIndex == 1) { await RunStripeBucket(live, global, color, tol, opacity, gap, lockB, px, py, clip); return; }
         StatusMessage = "Filling...";
         var sw = Stopwatch.StartNew();
         var session = await Task.Run(() =>
@@ -172,7 +175,41 @@ public partial class MainWindowViewModel
         live.Cmd = PushEdit(session, global ? "Global Fill" : "Fill");
         if (_live != live) return;
         StatusMessage += $" ({tol:0}%) in {sw.ElapsedMilliseconds} ms. Change Tolerance or the options to adjust it, Enter or click elsewhere to finish"
-            + (PatternIndex == 1 ? ". Stripes arrive in Phase 2, filled solid for now" : "");
+            ;
+    }
+
+    /// <summary>Bucket with Pattern: Stripes: the region of the map layer, painted flat into the striped layer above it.</summary>
+    private async Task RunStripeBucket(LiveFill live, bool global, SKColor color, double tol, double opacity, int gap, bool lockB, int px, int py, SelectionMask? clip)
+    {
+        if (StripeTarget(live.StripeNode) is not { } t) { AfterEdit("Pick a layer first"); return; }
+        var (source, target, created) = t;
+        if (created != null) live.StripeNode = target;
+        var parts = new List<IUndoCommand>();
+        if (created != null) parts.Add(created);
+        if (RestyleStripes(target) is { } restyle) parts.Add(restyle);
+        StatusMessage = "Filling stripes...";
+        var sw = Stopwatch.StartNew();
+        var dst = target.Pixels!;
+        var session = await Task.Run(() =>
+        {
+            var region = FloodFill.Find(source, px, py, tol, !global, gap, lockB);
+            if (clip != null) region = SelectionMask.Combine(clip, region, SelectionMode.Intersect);
+            if (region.IsEmpty) return null;
+            var sess = new TileEditSession(dst);
+            PaintEngine.FillMask(dst, region, color, opacity, erase: false, sess);
+            return sess;
+        });
+        var fill = session?.Commit("Fill");
+        if (fill != null) parts.Add(fill);
+        if (live.Cancelled || fill == null)
+        {
+            for (var i = parts.Count - 1; i >= 0; i--) parts[i].Undo();
+            AfterEdit(live.Cancelled ? "Fill cancelled" : "Nothing to fill there");
+            return;
+        }
+        live.Cmd = new CompositeCommand(global ? "Global Stripes Fill" : "Stripes Fill", parts);
+        Document.History.Push(live.Cmd);
+        AfterEdit($"Stripes into {target.Name} ({tol:0}%) in {sw.ElapsedMilliseconds} ms. Change the stripe width, gap, angle or colours to adjust it, Enter or click elsewhere to finish");
     }
 
     /// <summary>Keeps the live result as it is and stops following option changes.</summary>

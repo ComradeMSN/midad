@@ -32,6 +32,10 @@ public partial class LayerNode : ObservableObject
 
     public LayerNode? Parent { get; set; }
 
+    /// <summary>Occupation stripes drawn over this layer's flat colours (null = plain layer).</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsStriped))] private StripeStyle? _stripes;
+    public bool IsStriped => Stripes != null;
+
     /// <summary>Live Border Glow settings (Glow layers only; created when needed).</summary>
     public GlowSettings? Glow { get; set; }
 

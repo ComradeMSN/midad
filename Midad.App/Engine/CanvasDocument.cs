@@ -84,7 +84,7 @@ public sealed class CanvasDocument : IDisposable
         RebuildStack();
     }
 
-    private static readonly HashSet<string> LookProps = [nameof(LayerNode.IsVisible), nameof(LayerNode.Opacity), nameof(LayerNode.BlendMode), nameof(LayerNode.Role)];
+    private static readonly HashSet<string> LookProps = [nameof(LayerNode.IsVisible), nameof(LayerNode.Opacity), nameof(LayerNode.BlendMode), nameof(LayerNode.Role), nameof(LayerNode.Stripes)];
 
     /// <summary>Raised when any layer's property changes (for one-at-a-time groups).</summary>
     public event Action<LayerNode, string>? NodeChanged;
@@ -147,7 +147,7 @@ public sealed class CanvasDocument : IDisposable
     {
         var stack = DrawOrder()
             .Where(l => l.Visible && l.Opacity > 0)
-            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode)))
+            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode), l.Node.Stripes))
             .ToArray();
         if (stack.SequenceEqual(Stack)) return;
         Stack = stack;
@@ -176,6 +176,7 @@ public sealed class CanvasDocument : IDisposable
         {
             paint.Color = new SKColor(255, 255, 255, l.Alpha);
             paint.BlendMode = l.Blend;
+            if (l.Stripes != null) { any |= Stripes.DrawTile(canvas, l.Buffer, l.Stripes, tx, ty, dst, sampling, paint); continue; }
             any |= l.Buffer.DrawTileUncached(canvas, tx, ty, dst, sampling, l.Alpha == 255 && l.Blend == SKBlendMode.SrcOver ? null : paint);
         }
         return any;

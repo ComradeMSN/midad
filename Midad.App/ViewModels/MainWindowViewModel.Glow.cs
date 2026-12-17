@@ -43,7 +43,7 @@ public partial class MainWindowViewModel
     {
         var sources = Document.DrawOrder()
             .Where(l => l.Visible && l.Opacity > 0 && IsGlowSource(l.Node.Role))
-            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode)))
+            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode), l.Node.Stripes))
             .ToArray();
         var targets = GlowLayers().Select(n => (n.Pixels!, n.IsVisible && !n.HiddenByParent)).ToArray();
         if (sources.SequenceEqual(_glowSources) && targets.SequenceEqual(_glowTargets)) return;
