@@ -23,20 +23,17 @@ public partial class MainWindowViewModel
     private CanvasDocument? _glowDoc;
 
     /// <summary>
-    /// The layers a glow comes from (per the user: map layers only, never flags; the user may pick one):
-    /// the shown map layers named like settings.Source, or else each shown era's main (bottom) map layer.
+    /// The layers a glow comes from (per the user: map layers only, never flags or labels; the user may pick one):
+    /// the shown map layers with the chosen name, or else every shown map layer (as they are drawn).
     /// </summary>
-    private RenderLayer[] GlowSourcesFor(GlowSettings s)
-    {
-        var mains = EraLayers.Select(e => e.Children.LastOrDefault(c => c.Pixels != null && c.Role == LayerRole.EraMap)).Where(n => n != null).ToHashSet();
-        return Document.DrawOrder()
-            .Where(l => l.Visible && l.Opacity > 0 && l.Node.Role == LayerRole.EraMap
-                        && (s.Source == null ? mains.Contains(l.Node) : l.Node.Name == s.Source))
-            .Select(l => new RenderLayer(l.Node.Pixels!, 255, SkiaSharp.SKBlendMode.SrcOver))
+    private RenderLayer[] GlowSourcesFor(GlowSettings s) =>
+        Document.DrawOrder()
+            .Where(l => l.Visible && l.Opacity > 0 && l.Node.Role is LayerRole.Base or LayerRole.EraMap
+                        && (s.Source == null || l.Node.Name == s.Source))
+            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode)))
             .ToArray();
-    }
 
-    private (TileBuffer, string)[] _glowSourceKey = [];
+    private (RenderLayer, string)[] _glowSourceKey = [];
 
     /// <summary>Called when a map is opened / created.</summary>
     private void HookGlow()
@@ -57,8 +54,8 @@ public partial class MainWindowViewModel
     private void OnGlowStackChanged()
     {
         var glowNodes = GlowLayers();
-        var key = glowNodes.SelectMany(n => GlowSourcesFor(n.Glow ??= new GlowSettings()).Select(r => (r.Buffer, n.Id))).ToArray();
-        var sources = key.Select(k => new RenderLayer(k.Item1, 255, SkiaSharp.SKBlendMode.SrcOver)).Distinct().ToArray();
+        var key = glowNodes.SelectMany(n => GlowSourcesFor(n.Glow ??= new GlowSettings()).Select(r => (r, n.Id))).ToArray();
+        var sources = key.Select(k => k.Item1).Distinct().ToArray();
         var targets = glowNodes.Select(n => (n.Pixels!, n.IsVisible && !n.HiddenByParent)).ToArray();
         if (key.SequenceEqual(_glowSourceKey) && targets.SequenceEqual(_glowTargets)) return;
         _glowSourceKey = key;
@@ -187,11 +184,11 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(GlowSourceChoice));
     }
 
-    private const string MainMapChoice = "Main map layer of each era";
+    private const string MainMapChoice = "All shown map layers";
 
     /// <summary>Map layers a glow can come from: the main one of each era, or one picked by name.</summary>
     public List<string> GlowSourceChoices =>
-        [MainMapChoice, .. Document.AllNodes().Where(n => n.Pixels != null && n.Role == LayerRole.EraMap).Select(n => n.Name).Distinct()];
+        [MainMapChoice, .. Document.AllNodes().Where(n => n.Pixels != null && n.Role is LayerRole.EraMap or LayerRole.Base).Select(n => n.Name).Distinct()];
 
     public string GlowSourceChoice
     {

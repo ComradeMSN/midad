@@ -189,8 +189,9 @@
           <TextBlock Text="{Binding SelectedTool.Name}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0" />
         </StackPanel>
 
-        <!-- the options wrap onto a second row when the window is too narrow (per the user) -->
-          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" ItemSpacing="0" LineSpacing="2" Margin="0,3">
+        <!-- one line (per the user); when the window is too narrow the wheel scrolls it sideways, with a thin bar -->
+        <ScrollViewer Name="OptionsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PointerWheelChanged="OptionsScroll_Wheel">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,3">
             <StackPanel Classes="opt" IsVisible="{Binding ShowSize}" ToolTip.Tip="Width in map pixels. [ and ] or Alt+Wheel change it while you work.">
               <TextBlock Classes="lbl" Text="Size" />
               <c:NumericStepper Width="62" Minimum="1" Maximum="{Binding SizeMax}" Value="{Binding ActiveSize}" />
@@ -404,7 +405,8 @@
               <TextBox Classes="num" Width="140" Text="{Binding LibraryFolder}" IsReadOnly="True" />
               <Button Classes="flat" Width="NaN" Padding="8,0" Content="Open Library..." Command="{Binding NotYetCommand}" CommandParameter="Flag library (Phase 3)" />
             </StackPanel>
-          </WrapPanel>
+          </StackPanel>
+        </ScrollViewer>
 
       </DockPanel>
     </Border>
@@ -586,7 +588,7 @@
           <Border DockPanel.Dock="Top" IsVisible="{Binding SelectedLayer.IsGlow, FallbackValue=False}" Margin="6,0,6,4" Padding="6,4"
                   BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3">
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="The map layer the glow comes from (never flags or labels). The main map layer follows the shown era; a name picks that layer in every era.">
+              <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="Where the border colours are read from: every shown map layer (never flags, labels or references), or only the map layers with this name.">
                 <TextBlock Classes="lbl" Text="Layer" VerticalAlignment="Center" />
                 <ComboBox Classes="compact" Width="200" ItemsSource="{Binding GlowSourceChoices}" SelectedItem="{Binding GlowSourceChoice}" />
               </StackPanel>

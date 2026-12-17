@@ -411,6 +411,15 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: LayerNode n }) n.IsEditing = false;
     }
 
+    /// <summary>The wheel over the tool options scrolls them sideways when they do not fit.</summary>
+    private void OptionsScroll_Wheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer sv || sv.Extent.Width <= sv.Viewport.Width) return;
+        var d = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X;
+        sv.Offset = sv.Offset.WithX(Math.Clamp(sv.Offset.X - d * 60, 0, sv.Extent.Width - sv.Viewport.Width));
+        e.Handled = true;
+    }
+
     private void LayerMenu_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { DataContext: LayerNode n, Tag: string tag } || Vm is not { } vm) return;

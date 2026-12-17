@@ -214,7 +214,8 @@ public partial class MainWindowViewModel : ICanvasToolHost
         var px = (int)Math.Floor(x);
         var py = (int)Math.Floor(y);
         if (px < 0 || py < 0 || px >= DocWidth || py >= DocHeight) return;
-        var merged = SelectedTool.Kind != ToolKind.Picker || SampleIndex == 1;
+        // picking a lock / glow colour always reads the map as seen, never the (empty) selected layer
+        var merged = SelectedTool.Kind != ToolKind.Picker || SampleIndex == 1 || _pickForGlow || _pickForLock;
         var c = merged ? Document.SampleMerged(px, py) : PaintEngine.Sample(Document.Layer, px, py);
         var color = Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
         if (_pickForGlow)
