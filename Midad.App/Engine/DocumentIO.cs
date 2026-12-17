@@ -272,6 +272,21 @@ public static class DocumentIO
         public StripeStyle? Stripes { get; set; }
         public string? Id { get; set; }
         public string? LinkId { get; set; }
+        public ManifestFlag? Flag { get; set; }
+    }
+
+    /// <summary>A placed flag: its picture (flags/&lt;hash&gt;.png, stored once) and its box on the map.</summary>
+    private sealed class ManifestFlag
+    {
+        public string Picture { get; set; } = "";
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public string? Source { get; set; }
+        public string? NameEn { get; set; }
+        public string? NameAr { get; set; }
+        public int? Year { get; set; }
     }
 
     private sealed record ManifestV1Layer(string Name, string Folder);
@@ -298,6 +313,7 @@ public static class DocumentIO
     {
         // Snapshot the tree first (the caller keeps the UI from changing it while saving).
         var buffers = new List<TileBuffer>();
+        var pictures = new Dictionary<string, FlagPicture>();
         ManifestNode Describe(LayerNode n)
         {
             var m = new ManifestNode
@@ -308,6 +324,16 @@ public static class DocumentIO
                 Stripes = n.Stripes,
                 Id = n.Id, LinkId = n.LinkId,
             };
+            if (n.Flag is { } f)
+            {
+                var pic = $"flags/{f.Picture.Key}.png";
+                pictures[pic] = f.Picture;
+                m.Flag = new ManifestFlag
+                {
+                    Picture = pic, X = f.Rect.Left, Y = f.Rect.Top, Width = f.Rect.Width, Height = f.Rect.Height,
+                    Source = f.Source, NameEn = f.NameEn, NameAr = f.NameAr, Year = f.Year,
+                };
+            }
             if (n.Pixels != null)
             {
                 m.Folder = $"layers/{buffers.Count}";
@@ -340,6 +366,13 @@ public static class DocumentIO
                 te.Write(png);
             }
             catch { /* a missing thumbnail never stops a save */ }
+
+            // Placed flags keep their original picture, so they can be moved and resized again after opening.
+            foreach (var (name, pic) in pictures)
+            {
+                using var fe = zip.CreateEntry(name, CompressionLevel.NoCompression).Open();
+                fe.Write(pic.Png);
+            }
 
             var all = buffers.SelectMany((b, id) => b.Keys().Select(k => (id, b, k.tx, k.ty))).ToList();
             var info = new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -382,6 +415,23 @@ public static class DocumentIO
 
         var doc = new CanvasDocument(m.Width, m.Height) { Background = SKColor.Parse(m.Background), Settings = m.Settings ?? new MapSettings() };
         var folders = new Dictionary<string, TileBuffer>();
+        var pictures = new Dictionary<string, FlagPicture?>();
+        FlagPicture? Picture(string name)
+        {
+            if (pictures.TryGetValue(name, out var p)) return p;
+            try
+            {
+                if (zip.GetEntry(name) is { } fe)
+                {
+                    using var s = fe.Open();
+                    using var ms = new MemoryStream();
+                    s.CopyTo(ms);
+                    p = new FlagPicture(ms.ToArray());
+                }
+            }
+            catch (InvalidDataException) { p = null; } // the flag stays as plain pixels
+            return pictures[name] = p;
+        }
         if (m.Version < 2)
         {
             // Version 1: one layer.
@@ -405,6 +455,12 @@ public static class DocumentIO
                     LinkId = n.LinkId,
                 };
                 if (!string.IsNullOrEmpty(n.Id)) node.Id = n.Id;
+                if (n.Flag is { } mf && Picture(mf.Picture) is { } pic)
+                    node.Flag = new PlacedFlag(pic)
+                    {
+                        Rect = SKRectI.Create(mf.X, mf.Y, Math.Max(1, mf.Width), Math.Max(1, mf.Height)),
+                        Source = mf.Source ?? "", NameEn = mf.NameEn ?? "", NameAr = mf.NameAr ?? "", Year = mf.Year,
+                    };
                 if (n.Folder != null)
                 {
                     node.Pixels = doc.NewBuffer();

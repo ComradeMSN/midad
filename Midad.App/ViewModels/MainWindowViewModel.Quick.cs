@@ -81,6 +81,10 @@ public partial class MainWindowViewModel
                 SampleIndex = SampleIndex == 1 ? 0 : 1;
                 StatusMessage = $"Sample: {(SampleIndex == 1 ? "Merged" : "Layer")}";
                 break;
+            case ToolKind.Flag:
+                FlagHeight = Math.Clamp(FlagHeight + dir * Math.Max(1, Math.Round(FlagHeight / 10)), 4, 4000);
+                StatusMessage = $"Flag height: {FlagHeight:0} px";
+                break;
             default:
                 StatusMessage = $"{SelectedTool.Name} has no quick setting yet";
                 break;

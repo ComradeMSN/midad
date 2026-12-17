@@ -129,6 +129,13 @@ public partial class MainWindow : Window
 
         // Single-key shortcuts are ignored while typing in a text box.
         if (FocusManager?.GetFocusedElement() is TextBox) return;
+        // Flag tool: arrow keys nudge the selected flag (Shift: 10 px)
+        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
+        {
+            var step = shift ? 10 : 1;
+            var (dx, dy) = e.Key switch { Key.Left => (-step, 0), Key.Right => (step, 0), Key.Up => (0, -step), _ => (0, step) };
+            if (vm.NudgeFlag(dx, dy)) { e.Handled = true; return; }
+        }
         if (e.KeyModifiers != KeyModifiers.None) return;
 
         switch (e.Key)
@@ -140,7 +147,7 @@ public partial class MainWindow : Window
             case Key.Space: MapCanvas.SpaceHeld = true; break;
             case Key.Enter: vm.EnterPressed(); break;
             case Key.Escape: vm.CancelPending(); break;
-            case Key.Delete or Key.Back: vm.EraseSelectionCommand.Execute(null); break;
+            case Key.Delete or Key.Back: vm.DeletePressed(); break;
             case Key.B: vm.SelectToolByKey("B"); break;
             case Key.E: vm.SelectToolByKey("E"); break;
             case Key.F: vm.SelectToolByKey("F"); break;

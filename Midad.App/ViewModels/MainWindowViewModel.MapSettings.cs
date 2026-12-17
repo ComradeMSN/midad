@@ -26,6 +26,7 @@ public partial class MainWindowViewModel
         if (b is { } bs) BrushSize = bs; else s.BrushSize = BrushSize;
         if (e is { } es) EraserSize = es; else s.EraserSize = EraserSize;
         if (l is { } ls) LineSize = ls; else s.LineSize = LineSize;
+        ApplyFlagSettings(doc);
         LockColors.Clear();
         foreach (var hex in s.LockColors)
             if (Color.TryParse(hex, out var c)) LockColors.Add(new SwatchItem("Border-Lock colour (right-click to remove)", c));

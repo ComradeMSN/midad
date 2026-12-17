@@ -1,0 +1,190 @@
+using System.Security.Cryptography;
+using SkiaSharp;
+
+namespace Midad.Engine;
+
+/// <summary>
+/// A flag picture as it came from the library (PNG bytes), shared by every copy of a placed flag.
+/// Decoded once; the last scaled sizes are kept so dragging a flag around never rescales it.
+/// </summary>
+public sealed class FlagPicture
+{
+    private readonly object _lock = new();
+    private SKImage? _image;
+    private readonly List<(int W, int H, SKBitmap Bmp)> _scaled = new();
+    private string? _key;
+
+    public FlagPicture(byte[] png)
+    {
+        Png = png;
+        using var codec = SKCodec.Create(new SKMemoryStream(png)) ?? throw new InvalidDataException("This flag picture cannot be read.");
+        Width = codec.Info.Width;
+        Height = codec.Info.Height;
+        if (Width < 1 || Height < 1) throw new InvalidDataException("This flag picture is empty.");
+    }
+
+    public byte[] Png { get; }
+    public int Width { get; }
+    public int Height { get; }
+    public double Aspect => (double)Width / Height;
+
+    /// <summary>Content hash: the file name inside a .midad, so a flag placed many times is stored once.</summary>
+    public string Key => _key ??= Convert.ToHexString(SHA1.HashData(Png)).ToLowerInvariant();
+
+    public SKImage Image
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_image != null) return _image;
+                using var bmp = SKBitmap.Decode(Png, new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul))
+                                ?? throw new InvalidDataException("This flag picture cannot be read.");
+                bmp.SetImmutable();
+                return _image = SKImage.FromBitmap(bmp);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The picture at w x h pixels. Shrinking halves the picture step by step (each step averages 2 x 2
+    /// pixels), then a cubic filter makes the last step, so thin lines and stars stay clean; enlarging
+    /// uses the cubic filter. Nothing is blurred into a shadow: the flag stays a crisp rectangle.
+    /// </summary>
+    public SKBitmap Scaled(int w, int h)
+    {
+        lock (_lock)
+        {
+            foreach (var s in _scaled) if (s.W == w && s.H == h) return s.Bmp;
+            var src = Image;
+            SKImage? owned = null;
+            try
+            {
+                while (src.Width >= 2 * w && src.Height >= 2 * h)
+                {
+                    int hw = (src.Width + 1) / 2, hh = (src.Height + 1) / 2;
+                    using var surf = SKSurface.Create(new SKImageInfo(hw, hh, SKColorType.Bgra8888, SKAlphaType.Premul));
+                    surf.Canvas.Clear(SKColors.Transparent);
+                    surf.Canvas.DrawImage(src, new SKRect(0, 0, src.Width, src.Height), new SKRect(0, 0, hw, hh), new SKSamplingOptions(SKFilterMode.Linear));
+                    var next = surf.Snapshot();
+                    owned?.Dispose();
+                    owned = next;
+                    src = next;
+                }
+                var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+                using (var c = new SKCanvas(bmp))
+                {
+                    c.Clear(SKColors.Transparent);
+                    var sampling = src.Width == w && src.Height == h ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKCubicResampler.Mitchell);
+                    c.DrawImage(src, new SKRect(0, 0, src.Width, src.Height), new SKRect(0, 0, w, h), sampling);
+                }
+                bmp.SetImmutable();
+                _scaled.Insert(0, (w, h, bmp));
+                if (_scaled.Count > 3) { _scaled[^1].Bmp.Dispose(); _scaled.RemoveAt(_scaled.Count - 1); }
+                return bmp;
+            }
+            finally { owned?.Dispose(); }
+        }
+    }
+}
+
+/// <summary>
+/// A flag placed on the map (Phase 3): an object on its own Flags layer inside an era. The layer's
+/// pixels are drawn from the picture at <see cref="Rect"/>, so moving or resizing never loses quality,
+/// and every other part of Midad (compositing, export, thumbnails) sees an ordinary layer.
+/// </summary>
+public sealed class PlacedFlag(FlagPicture picture)
+{
+    public FlagPicture Picture { get; } = picture;
+    /// <summary>Where the flag sits, in map pixels (whole pixels, so its edges stay sharp).</summary>
+    public SKRectI Rect { get; set; }
+    /// <summary>Library file it came from ("Egypt/Egypt_1922.png"), for reference.</summary>
+    public string Source { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public int? Year { get; set; }
+
+    public PlacedFlag Copy() => new(Picture) { Rect = Rect, Source = Source, NameEn = NameEn, NameAr = NameAr, Year = Year };
+
+    /// <summary>The box of a flag <paramref name="height"/> pixels tall centred on (cx, cy), the picture's shape kept.</summary>
+    public static SKRectI Around(FlagPicture p, double cx, double cy, int height)
+    {
+        height = Math.Max(1, height);
+        var w = Math.Max(1, (int)Math.Round(height * p.Aspect));
+        var x = (int)Math.Round(cx - w / 2.0);
+        var y = (int)Math.Round(cy - height / 2.0);
+        return SKRectI.Create(x, y, w, height);
+    }
+
+    /// <summary>The same flag resized to <paramref name="height"/>, its centre kept.</summary>
+    public SKRectI Resized(int height) => Around(Picture, Rect.Left + Rect.Width / 2.0, Rect.Top + Rect.Height / 2.0, height);
+
+    /// <summary>
+    /// Resizing by a corner (keeping the shape): <paramref name="anchor"/> is the opposite corner, which
+    /// stays put; the flag grows towards the pointer at (px, py).
+    /// </summary>
+    public static SKRectI FromCorner(FlagPicture p, SKRectI start, int corner, double px, double py, int minHeight = 4)
+    {
+        // corners: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left
+        double ax = corner is 0 or 3 ? start.Right : start.Left;
+        double ay = corner is 0 or 1 ? start.Bottom : start.Top;
+        var k = Math.Max(Math.Abs(px - ax) / Math.Max(1, start.Width), Math.Abs(py - ay) / Math.Max(1, start.Height));
+        var h = Math.Max(minHeight, (int)Math.Round(start.Height * k));
+        var w = Math.Max(1, (int)Math.Round(h * p.Aspect));
+        var x = corner is 0 or 3 ? (int)ax - w : (int)ax;
+        var y = corner is 0 or 1 ? (int)ay - h : (int)ay;
+        return SKRectI.Create(x, y, w, h);
+    }
+}
+
+public static class FlagRender
+{
+    private const int T = TileBuffer.TileSize;
+
+    /// <summary>
+    /// Redraws a flag layer: every tile the flag covers gets its finished pixels in one go (so the
+    /// screen never shows a half-drawn flag), and tiles it left are freed.
+    /// </summary>
+    public static void Render(TileBuffer buf, PlacedFlag flag)
+    {
+        var r = flag.Rect;
+        var mapRect = SKRectI.Intersect(r, SKRectI.Create(0, 0, buf.Width, buf.Height));
+        var wanted = new HashSet<(int, int)>();
+        if (!mapRect.IsEmpty)
+            for (var ty = mapRect.Top / T; ty <= (mapRect.Bottom - 1) / T; ty++)
+            for (var tx = mapRect.Left / T; tx <= (mapRect.Right - 1) / T; tx++)
+                wanted.Add((tx, ty));
+        foreach (var key in buf.Keys())
+            if (!wanted.Contains(key)) buf.RestoreTile(key.tx, key.ty, null);
+        if (wanted.Count == 0) return;
+
+        var scaled = flag.Picture.Scaled(r.Width, r.Height);
+        using var tile = new SKBitmap(new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul));
+        foreach (var (tx, ty) in wanted)
+        {
+            tile.Erase(SKColors.Transparent);
+            using (var c = new SKCanvas(tile))
+                c.DrawBitmap(scaled, r.Left - tx * T, r.Top - ty * T);
+            buf.RestoreTile(tx, ty, tile.GetPixelSpan().ToArray());
+        }
+    }
+}
+
+/// <summary>One undo step that moves or resizes a placed flag.</summary>
+public sealed class FlagEditCommand(string name, TileBuffer buffer, PlacedFlag flag, SKRectI before, SKRectI after, Action? changed = null) : IUndoCommand
+{
+    public string Name { get; } = name;
+    public PlacedFlag Flag { get; } = flag;
+    public SKRectI Before { get; } = before;
+    public SKRectI After { get; } = after;
+    public DateTime Made { get; } = DateTime.UtcNow;
+    public void Undo() => Apply(Before);
+    public void Redo() => Apply(After);
+
+    private void Apply(SKRectI r)
+    {
+        Flag.Rect = r;
+        FlagRender.Render(buffer, Flag);
+        changed?.Invoke();
+    }
+}

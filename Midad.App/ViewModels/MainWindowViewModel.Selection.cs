@@ -89,6 +89,11 @@ public partial class MainWindowViewModel
             StatusMessage = "This is an era folder: pick one of its layers to paint on";
             return true;
         }
+        if (SelectedLayer is { Flag: not null } flag)
+        {
+            StatusMessage = $"\"{flag.Name}\" is a placed flag: move or resize it with the Flag tool (G)";
+            return true;
+        }
         if (SelectedLayer?.IsLocked != true) return false;
         StatusMessage = $"Layer \"{SelectedLayer.Name}\" is locked";
         return true;
@@ -364,6 +369,7 @@ public partial class MainWindowViewModel
     public void CancelPending()
     {
         if (_pin != null) { CancelPinAlign(); return; }
+        if (CancelFlagPick()) return;
         if (_pickForGlow)
         {
             _pickForGlow = false;

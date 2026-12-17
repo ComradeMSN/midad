@@ -424,4 +424,6 @@ public sealed class MapSettings
     public double? LineSize { get; set; }
     /// <summary>Extra Border-Lock colours, "#RRGGBB".</summary>
     public List<string> LockColors { get; set; } = [];
+    /// <summary>Height of the next placed flag in map pixels (per the user: it follows the previous flag).</summary>
+    public int? FlagHeight { get; set; }
 }

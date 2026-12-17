@@ -23,7 +23,7 @@ public partial class MainWindowViewModel : ViewModelBase
         [ToolKind.Line] = ["Size", "Opacity", "LineType", "LineStyle", "HardEdge"],
         [ToolKind.Move] = ["MoveMode"],
         [ToolKind.Text] = ["TextPath", "TextGroup", "Font", "Outline", "Shadow"],
-        [ToolKind.Flag] = ["FlagScale", "AutoLearn", "Library"],
+        [ToolKind.Flag] = ["FlagHeight", "AutoLearn", "Library"],
     };
 
     public MainWindowViewModel()
@@ -107,7 +107,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool ShowFont => Has("Font");
     public bool ShowOutline => Has("Outline");
     public bool ShowShadow => Has("Shadow");
-    public bool ShowFlagScale => Has("FlagScale");
+    public bool ShowFlagHeight => Has("FlagHeight");
     public bool ShowAutoLearn => Has("AutoLearn");
     public bool ShowLibrary => Has("Library");
 
@@ -150,7 +150,6 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private double _letterSpacing;
     [ObservableProperty] private bool _textOutline = true;
     [ObservableProperty] private bool _textShadow;
-    [ObservableProperty] private double _flagScale = 100;
     [ObservableProperty] private bool _autoLearn = true;
 
     public double SizeMax => SelectedTool.Kind == ToolKind.Line ? 50 : 200;

@@ -46,6 +46,10 @@ public partial class LayerNode : ObservableObject
     /// <summary>Live Border Glow settings (Glow layers only; created when needed).</summary>
     public GlowSettings? Glow { get; set; }
 
+    /// <summary>A placed flag (Flags layers made by the Flag tool): the layer's pixels are drawn from it.</summary>
+    public PlacedFlag? Flag { get; set; }
+    public bool IsFlag => Flag != null;
+
     /// <summary>Scratch value for importers (not saved, not shown).</summary>
     public object? Tag { get; set; }
     public ObservableCollection<LayerNode> Children { get; } = new();
@@ -174,6 +178,7 @@ public partial class LayerNode : ObservableObject
             Stripes = Stripes,
             Glow = Glow?.Clone(),
             LinkId = LinkId,
+            Flag = Flag?.Copy(),
         };
         foreach (var c in Children)
         {

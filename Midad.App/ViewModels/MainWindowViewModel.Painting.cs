@@ -45,6 +45,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (newValue.Kind != ToolKind.Picker) { _pickForLock = false; _pickForGlow = false; } // another tool cancels the lock pick
         if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
         RememberPreviousTool(oldValue);
+        OnFlagSelectionChanged();
     }
 
     private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);
@@ -85,6 +86,9 @@ public partial class MainWindowViewModel : ICanvasToolHost
                 _lastMoveX = x; _lastMoveY = y;
                 if (!rightButton) MoveDown(x, y);
                 break;
+            case ToolKind.Flag:
+                FlagDown(x, y, rightButton);
+                break;
             default:
                 StatusMessage = $"{SelectedTool.Name} arrives in a later phase";
                 break;
@@ -97,6 +101,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Lasso) { LassoDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Move) { _lastMoveX = x; _lastMoveY = y; MoveDrag(x, y); return; }
+        if (SelectedTool.Kind == ToolKind.Flag) { FlagDrag(x, y); return; }
         if (_liveDragging) { LiveDrag(x, y); return; }
         if (_dash != null) { _dash.LineTo(x, y); CanvasInvalidated?.Invoke(); return; }
         if (_stroke == null) return;
@@ -110,6 +115,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Lasso && LassoTypeIndex == 0) { FinishLasso(); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineUp(); return; }
         if (SelectedTool.Kind == ToolKind.Move) { MoveUp(_lastMoveX, _lastMoveY); return; }
+        if (SelectedTool.Kind == ToolKind.Flag) { FlagUp(); return; }
         if (_liveDragging) { LiveDragEnd(); return; }
         if (_session == null) return;
         IUndoCommand? cmd = _session.Commit(_strokeName);

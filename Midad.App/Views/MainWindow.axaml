@@ -403,10 +403,10 @@
             <StackPanel Classes="opt" IsVisible="{Binding ShowShadow}">
               <CheckBox Classes="compact" Content="Shadow" IsChecked="{Binding TextShadow}" />
             </StackPanel>
-            <StackPanel Classes="opt" IsVisible="{Binding ShowFlagScale}">
-              <TextBlock Classes="lbl" Text="Scale" />
-              <c:NumericStepper Width="62" Minimum="1" Maximum="1000" Value="{Binding FlagScale}" />
-              <TextBlock Classes="lbl" Text="%" />
+            <StackPanel Classes="opt" IsVisible="{Binding ShowFlagHeight}" ToolTip.Tip="Height of new flags in map pixels (it follows the last flag you placed or resized). Changes the selected flag too. [ and ] or Alt+Wheel change it">
+              <TextBlock Classes="lbl" Text="Height" />
+              <c:NumericStepper Width="62" Minimum="4" Maximum="4000" Value="{Binding FlagHeight}" />
+              <TextBlock Classes="lbl" Text="px" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowAutoLearn}">
               <CheckBox Classes="compact" Content="Auto-Learn Nation Swatch" IsChecked="{Binding AutoLearn}" />
