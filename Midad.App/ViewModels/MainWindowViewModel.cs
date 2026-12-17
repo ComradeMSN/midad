@@ -21,7 +21,7 @@ public partial class MainWindowViewModel : ViewModelBase
         [ToolKind.Lasso] = ["SelMode", "LassoType"],
         [ToolKind.Picker] = ["Sample", "SwitchBack"],
         [ToolKind.Line] = ["Size", "Opacity", "LineType", "LineStyle", "HardEdge"],
-        [ToolKind.Move] = ["Sampling", "LockAspect"],
+        [ToolKind.Move] = ["MoveMode"],
         [ToolKind.Text] = ["TextPath", "TextGroup", "Font", "Outline", "Shadow"],
         [ToolKind.Flag] = ["FlagScale", "AutoLearn", "Library"],
     };
@@ -37,7 +37,7 @@ public partial class MainWindowViewModel : ViewModelBase
             new(ToolKind.Lasso, "Lasso Select", "S", Icons.Lasso),
             new(ToolKind.Picker, "Color Picker", "K", Icons.Picker),
             new(ToolKind.Line, "Line / Curve", "L", Icons.Curve),
-            new(ToolKind.Move, "Move / Transform", "M", Icons.Move),
+            new(ToolKind.Move, "Move (M: pixels, M again or Ctrl+M: selection outline)", "M", Icons.Move),
             new(ToolKind.Text, "Text & Labels", "T", Icons.Text),
             new(ToolKind.Flag, "Flag Library", "G", Icons.Flag),
         };
@@ -96,6 +96,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool ShowLineType => Has("LineType");
     public bool ShowLineStyle => Has("LineStyle");
     public bool ShowSampling => Has("Sampling");
+    public bool ShowMoveMode => Has("MoveMode");
     public bool ShowLockAspect => Has("LockAspect");
     public bool ShowTextPath => Has("TextPath");
     public bool ShowTextGroup => Has("TextGroup");
@@ -161,8 +162,11 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public void SelectToolByKey(string key)
     {
+        // Paint.NET: M again switches between moving pixels and moving the selection outline.
+        if (key == "M" && SelectedTool.Kind == ToolKind.Move) { DropPending(); MoveModeIndex = MoveModeIndex == 0 ? 1 : 0; return; }
         var t = Tools.FirstOrDefault(x => x.Key == key);
         if (t != null) SelectedTool = t;
+        if (key == "M") MoveModeIndex = 0;
     }
 
     public void NudgeSize(int dir)

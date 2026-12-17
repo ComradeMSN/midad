@@ -36,7 +36,7 @@ public partial class MainWindowViewModel
                 StatusMessage = $"Tolerance: {Tolerance:0}%";
                 break;
             case ToolKind.Bucket:
-                GapJump = Math.Clamp(GapJump + dir, 0, 20);
+                GapJump = Math.Clamp(GapJump + dir, 0, 35);
                 StatusMessage = $"Gap Jump: {GapJump:0} px";
                 break;
             case ToolKind.Brush or ToolKind.Eraser:

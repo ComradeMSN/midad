@@ -105,6 +105,14 @@ public sealed class UndoHistory
         Changed?.Invoke();
     }
 
+    /// <summary>Swaps the newest step for an updated one (a move dragged again), without running either.</summary>
+    public void ReplaceLast(IUndoCommand old, IUndoCommand cmd)
+    {
+        if (_undo.Last?.Value != old) { Push(cmd); return; }
+        _undo.Last.Value = cmd;
+        Changed?.Invoke();
+    }
+
     public IUndoCommand? Undo()
     {
         if (_undo.Last is not { } node) return null;

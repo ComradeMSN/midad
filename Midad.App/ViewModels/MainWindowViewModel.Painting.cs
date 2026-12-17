@@ -42,6 +42,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (newValue.Kind == ToolKind.Picker && oldValue != null && oldValue.Kind != ToolKind.Picker)
             _toolBeforePicker = oldValue;
+        if (newValue.Kind != ToolKind.Picker) _pickForLock = false; // another tool cancels the lock pick
         if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
         RememberPreviousTool(oldValue);
     }
@@ -79,6 +80,10 @@ public partial class MainWindowViewModel : ICanvasToolHost
             case ToolKind.Line:
                 LineDown(x, y, rightButton);
                 break;
+            case ToolKind.Move:
+                _lastMoveX = x; _lastMoveY = y;
+                if (!rightButton) MoveDown(x, y);
+                break;
             default:
                 StatusMessage = $"{SelectedTool.Name} arrives in a later phase";
                 break;
@@ -89,6 +94,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (SelectedTool.Kind == ToolKind.Lasso) { LassoDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
+        if (SelectedTool.Kind == ToolKind.Move) { _lastMoveX = x; _lastMoveY = y; MoveDrag(x, y); return; }
         if (_liveDragging) { LiveDrag(x, y); return; }
         if (_stroke == null) return;
         _stroke.LineTo(x, y);
@@ -99,6 +105,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (SelectedTool.Kind == ToolKind.Lasso && LassoTypeIndex == 0) { FinishLasso(); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineUp(); return; }
+        if (SelectedTool.Kind == ToolKind.Move) { MoveUp(_lastMoveX, _lastMoveY); return; }
         if (_liveDragging) { LiveDragEnd(); return; }
         if (_session == null) return;
         var cmd = _session.Commit(_strokeName);
@@ -107,6 +114,8 @@ public partial class MainWindowViewModel : ICanvasToolHost
         _session = null;
         AfterEdit(cmd != null ? $"{_strokeName} stroke ({cmd.TileCount} tile{(cmd.TileCount == 1 ? "" : "s")})" : "Nothing changed");
     }
+
+    private double _lastMoveX, _lastMoveY;
 
     private void BeginStroke(double x, double y, Color color, bool erase, int size, string name)
     {
@@ -126,6 +135,14 @@ public partial class MainWindowViewModel : ICanvasToolHost
         var merged = SelectedTool.Kind != ToolKind.Picker || SampleIndex == 1;
         var c = merged ? Document.SampleMerged(px, py) : PaintEngine.Sample(Document.Layer, px, py);
         var color = Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
+        if (_pickForLock)
+        {
+            // Border-Lock "+": the clicked colour goes into the lock list, then back to the tool before.
+            _pickForLock = false;
+            AddLockColorValue(color);
+            if (_toolBeforePicker != null) SelectedTool = _toolBeforePicker;
+            return;
+        }
         if (secondary) SecondaryColor = color; else PrimaryColor = color;
         StatusMessage = $"Picked #{c.Red:X2}{c.Green:X2}{c.Blue:X2} into {(secondary ? "secondary" : "primary")}";
         if (switchBack && _toolBeforePicker != null) SelectedTool = _toolBeforePicker;

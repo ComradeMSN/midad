@@ -14,6 +14,7 @@
   <Window.Styles>
     <Style Selector="TreeView.layers TreeViewItem">
       <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+      <Setter Property="IsVisible" Value="{Binding ListedInPanel}" />
     </Style>
     <!-- Bigger expand arrow for era folders, easy to hit -->
     <Style Selector="TreeView.layers TreeViewItem /template/ ToggleButton#PART_ExpandCollapseChevron">
@@ -115,9 +116,10 @@
             <MenuItem Header="Undo" InputGesture="Ctrl+Z" Command="{Binding UndoCommand}" />
             <MenuItem Header="Redo" InputGesture="Ctrl+Y" Command="{Binding RedoCommand}" />
             <Separator />
-            <MenuItem Header="Cut" InputGesture="Ctrl+X" Command="{Binding NotYetCommand}" CommandParameter="Cut" />
-            <MenuItem Header="Copy" InputGesture="Ctrl+C" Command="{Binding NotYetCommand}" CommandParameter="Copy" />
-            <MenuItem Header="Paste as Reference" InputGesture="Ctrl+V" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)" />
+            <MenuItem Header="Cut" InputGesture="Ctrl+X" Click="Cut_Click" />
+            <MenuItem Header="Copy" InputGesture="Ctrl+C" Click="Copy_Click" />
+            <MenuItem Header="Paste" InputGesture="Ctrl+V" Click="Paste_Click" />
+            <MenuItem Header="Paste into New Layer" InputGesture="Ctrl+Shift+V" Click="PasteNew_Click" />
             <Separator />
             <MenuItem Header="Select All" InputGesture="Ctrl+A" Command="{Binding SelectAllCommand}" />
             <MenuItem Header="Deselect" InputGesture="Ctrl+D" Command="{Binding DeselectCommand}" />
@@ -133,6 +135,7 @@
             <MenuItem Header="Tools and Colors Panel" InputGesture="F5" Command="{Binding ToggleToolsPanelCommand}" />
             <MenuItem Header="History" InputGesture="F6" Click="History_Click" />
             <MenuItem Header="Layers Panel" InputGesture="F7" Command="{Binding ToggleLayersPanelCommand}" />
+            <MenuItem Header="List Only Shown Layers" Command="{Binding ToggleOnlyShownCommand}" />
             <MenuItem Header="Full Screen" InputGesture="F11" Click="FullScreen_Click" />
           </MenuItem>
           <MenuItem Header="_Layers">
@@ -142,7 +145,7 @@
             <MenuItem Header="Add Glow FX" Command="{Binding AddGlowFxCommand}" />
             <Separator />
             <MenuItem Header="Duplicate Layer" InputGesture="Ctrl+Shift+D" Command="{Binding DuplicateLayerCommand}" />
-            <MenuItem Header="Merge Layer Down" InputGesture="Ctrl+M" Command="{Binding MergeLayerDownCommand}" />
+            <MenuItem Header="Merge Layer Down" InputGesture="Ctrl+E" Command="{Binding MergeLayerDownCommand}" />
             <MenuItem Header="Delete Layer" InputGesture="Ctrl+Shift+Delete" Command="{Binding DeleteLayerCommand}" />
             <Separator />
             <MenuItem Header="Move Layer Up" Command="{Binding MoveLayerUpCommand}" />
@@ -171,9 +174,9 @@
           <Button Classes="flat" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding UndoCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Undo}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Redo (Ctrl+Y)" Command="{Binding RedoCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Redo}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="4,0" />
-          <Button Classes="flat" ToolTip.Tip="Cut (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Cut"><Path Classes="icon" Data="{x:Static m:Icons.Cut}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Copy (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Copy"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Paste (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)"><Path Classes="icon" Data="{x:Static m:Icons.Paste}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Cut (Ctrl+X): copy the selected pixels and erase them" Click="Cut_Click"><Path Classes="icon" Data="{x:Static m:Icons.Cut}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Copy (Ctrl+C): the selected pixels of this layer (the whole layer if nothing is selected)" Click="Copy_Click"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Paste (Ctrl+V): into this layer, ready to drag; Ctrl+Shift+V into a new layer. An image from another program becomes a 50% Reference layer." Click="Paste_Click"><Path Classes="icon" Data="{x:Static m:Icons.Paste}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Deselect (Ctrl+D)" Command="{Binding DeselectCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Deselect}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="6,0" />
           <Path Classes="icon" Data="{Binding SelectedTool.Icon}" Margin="2,0,4,0" />
@@ -221,7 +224,7 @@
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowGapJump}" ToolTip.Tip="Lets the fill or selection hop over thin lines up to this many pixels wide, to reach small islands. Thicker borders still stop it. 0 = never jump.">
               <TextBlock Classes="lbl" Text="Gap Jump" />
-              <c:NumericStepper Width="54" Minimum="0" Maximum="20" Value="{Binding GapJump}" />
+              <c:NumericStepper Width="54" Minimum="0" Maximum="35" Value="{Binding GapJump}" />
               <TextBlock Classes="lbl" Text="px" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowHardEdge}" ToolTip.Tip="On: crisp pixels with no soft edge (best for borders). Off: a 1px soft edge.">
@@ -239,7 +242,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <Button Classes="flat" Width="20" Height="20" Command="{Binding AddLockColorCommand}"
-                      ToolTip.Tip="Add the primary colour to Border-Lock (pick the sea or any colour with the Color Picker first). Saved with the map. Right-click a chip to remove it.">
+                      ToolTip.Tip="Add a colour to Border-Lock: click +, then click the colour on the map (the sea, for example). Saved with the map. Right-click a chip to remove it.">
                 <Path Classes="icon" Data="{x:Static m:Icons.Plus}" />
               </Button>
             </StackPanel>
@@ -281,6 +284,15 @@
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Pin: a line that ends in a round dot (3 times the line width), to point from a flag or label to a place. The dot goes where you start dragging; 9 px line = 25 px dot."
                              IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.LinePin}" /><Path Classes="iconfill" Data="{x:Static m:Icons.LinePinDot}" /></Grid></RadioButton>
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (not built yet; drawn solid for now)." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
+              </StackPanel>
+              </Border>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowMoveMode}">
+              <TextBlock Classes="lbl" Text="Move" />
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="movemode" Padding="6,0" Content="Pixels" ToolTip.Tip="Move Selected Pixels: drag the selected pixels (the whole layer if nothing is selected). Press M again to switch." IsChecked="{Binding MoveModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                <RadioButton Classes="seg" GroupName="movemode" Padding="6,0" Content="Selection" ToolTip.Tip="Move Selection: drag only the outline, the pixels stay. Press M again to switch." IsChecked="{Binding MoveModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
               </StackPanel>
               </Border>
             </StackPanel>
@@ -478,6 +490,10 @@
           <Border DockPanel.Dock="Top" Height="28" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="4,3">
             <DockPanel>
             <Button DockPanel.Dock="Right" Classes="flat" Width="18" Height="20" Margin="3,0,0,0" ToolTip.Tip="Hide this panel (F7)" Command="{Binding ToggleLayersPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseRight}" /></Button>
+            <ToggleButton DockPanel.Dock="Right" Classes="flat" Width="22" Height="20" Margin="3,0,0,0" IsChecked="{Binding OnlyShownLayers}"
+                          ToolTip.Tip="Only shown layers: hide hidden layers and eras from this list (click again to list everything)">
+              <Path Classes="icon" Data="{x:Static m:Icons.Eye}" />
+            </ToggleButton>
             <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <Grid ColumnDefinitions="*,*">
                 <RadioButton Classes="seg" GroupName="view" Content="Eras" IsChecked="{Binding IsErasView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
@@ -504,7 +520,7 @@
               <Button Classes="flat" ToolTip.Tip="Clone Era (Ctrl+Shift+Y): copy the whole era, all layers and pixels, as a new era to edit" Command="{Binding CloneEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CloneEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Add a Border Glow layer (the live glow effect comes later)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+M): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+E): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Move Layer Up" Command="{Binding MoveLayerUpCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveUp}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Move Layer Down" Command="{Binding MoveLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveDown}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Delete Layer (Ctrl+Shift+Delete)" Command="{Binding DeleteLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Delete}" /></Button>
@@ -534,7 +550,17 @@
                       <MenuItem Header="Duplicate" Tag="duplicate" Click="LayerMenu_Click" />
                       <MenuItem Header="Clone Era" Tag="clone" Click="LayerMenu_Click" />
                       <MenuItem Header="Merge Down" Tag="merge" Click="LayerMenu_Click" />
-                      <MenuItem Header="Convert Role (Reference / Era Map Layer)" Tag="convert" Click="LayerMenu_Click" />
+                      <MenuItem Header="Layer Type">
+                        <MenuItem Header="Map (fills and borders)" Tag="role:EraMap" Click="LayerMenu_Click" />
+                        <MenuItem Header="Topography (Multiply)" Tag="role:Topography" Click="LayerMenu_Click" />
+                        <MenuItem Header="Base (under every era)" Tag="role:Base" Click="LayerMenu_Click" />
+                        <MenuItem Header="Reference (50%, not exported later)" Tag="role:Reference" Click="LayerMenu_Click" />
+                        <MenuItem Header="Occupation" Tag="role:Occupation" Click="LayerMenu_Click" />
+                        <MenuItem Header="Glow" Tag="role:Glow" Click="LayerMenu_Click" />
+                        <MenuItem Header="Cities" Tag="role:Cities" Click="LayerMenu_Click" />
+                        <MenuItem Header="Flags" Tag="role:Flags" Click="LayerMenu_Click" />
+                        <MenuItem Header="Labels" Tag="role:Labels" Click="LayerMenu_Click" />
+                      </MenuItem>
                       <Separator />
                       <MenuItem Header="Show One at a Time (group the Ctrl+clicked layers)" Tag="group" Click="LayerMenu_Click" />
                       <MenuItem Header="Leave Group" Tag="ungroup" Click="LayerMenu_Click" />

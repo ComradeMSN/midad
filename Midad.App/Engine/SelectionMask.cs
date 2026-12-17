@@ -96,6 +96,47 @@ public sealed class SelectionMask
         for (var y = ty * T; y < y1; y++) SetSpan(tx * T, tx * T + T - 1, y);
     }
 
+    /// <summary>The same shape moved by (dx, dy); parts that leave the map are dropped.</summary>
+    public SelectionMask Translate(int dx, int dy)
+    {
+        var r = new SelectionMask(Width, Height);
+        foreach (var ((tx, ty), bits) in _tiles)
+        for (var ly = 0; ly < T; ly++)
+        for (var k = 0; k < WordsPerRow; k++)
+        {
+            var w = bits[ly * WordsPerRow + k];
+            var x0 = tx * T + k * 64;
+            while (w != 0)
+            {
+                var b = BitOperations.TrailingZeroCount(w);
+                var rest = w >> b;
+                var len = rest == ulong.MaxValue ? 64 - b : BitOperations.TrailingZeroCount(~rest);
+                r.SetSpan(x0 + b + dx, x0 + b + len - 1 + dx, ty * T + ly + dy);
+                w = len + b >= 64 ? 0 : w & ~(((1UL << len) - 1) << b);
+            }
+        }
+        return r;
+    }
+
+    /// <summary>Every pixel that is not fully transparent in <paramref name="buffer"/>.</summary>
+    public static SelectionMask FromAlpha(TileBuffer buffer)
+    {
+        var r = new SelectionMask(buffer.Width, buffer.Height);
+        lock (buffer.SyncRoot)
+            foreach (var (tx, ty) in buffer.Keys())
+            {
+                var tile = buffer.GetTile(tx, ty, false);
+                if (tile == null) continue;
+                var px = tile.GetPixelSpan();
+                var bits = new ulong[T * WordsPerRow];
+                var any = false;
+                for (var i = 0; i < T * T; i++)
+                    if (px[i * 4 + 3] != 0) { bits[i / 64] |= 1UL << (i & 63); any = true; }
+                if (any) r.PutTile(tx, ty, bits);
+            }
+        return r;
+    }
+
     public static SelectionMask All(int width, int height)
     {
         var m = new SelectionMask(width, height);

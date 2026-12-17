@@ -307,6 +307,13 @@ public partial class MainWindowViewModel
     /// <summary>Escape: drop the lasso being drawn, or remove the line just drawn.</summary>
     public void CancelPending()
     {
+        if (_pickForLock)
+        {
+            _pickForLock = false;
+            if (_toolBeforePicker != null) SelectedTool = _toolBeforePicker;
+            StatusMessage = "Border-Lock colour not added";
+            return;
+        }
         if (_live != null) { CancelLive(); return; }
         if (_lasso != null)
         {
@@ -326,6 +333,7 @@ public partial class MainWindowViewModel
     /// <summary>Before undo / redo: the line handles go away (the line itself is a normal undo step).</summary>
     private void DropPending()
     {
+        FinishMove();
         CommitLive();
         if (_line != null) DropLineHandles();
     }

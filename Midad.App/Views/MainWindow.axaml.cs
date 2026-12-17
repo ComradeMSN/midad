@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform.Storage;
@@ -21,6 +22,7 @@ public partial class MainWindow : Window
         AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
         LayerTree.AddHandler(PointerPressedEvent, LayerTree_PointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        LayerTree.AddHandler(DoubleTappedEvent, LayerTree_DoubleTapped, RoutingStrategies.Tunnel);
         LayerTree.AddHandler(PointerMovedEvent, LayerTree_PointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerReleasedEvent, LayerTree_PointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerCaptureLostEvent, (_, _) => EndLayerDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
@@ -95,7 +97,11 @@ public partial class MainWindow : Window
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.Y when shift: vm.CloneEraCommand.Execute(null); e.Handled = true; break;
                 case Key.Delete when shift: vm.DeleteLayerCommand.Execute(null); e.Handled = true; break;
-                case Key.M: vm.MergeLayerDownCommand.Execute(null); e.Handled = true; break;
+                case Key.E when !shift: vm.MergeLayerDownCommand.Execute(null); e.Handled = true; break;
+                case Key.M: vm.MoveOutlineTool(); e.Handled = true; break;
+                case Key.C when !shift && FocusManager?.GetFocusedElement() is not TextBox: _ = CopyToClipboard(false); e.Handled = true; break;
+                case Key.X when FocusManager?.GetFocusedElement() is not TextBox: _ = CopyToClipboard(true); e.Handled = true; break;
+                case Key.V when FocusManager?.GetFocusedElement() is not TextBox: _ = PasteFromClipboard(shift); e.Handled = true; break;
                 case Key.D: vm.DeselectCommand.Execute(null); e.Handled = true; break;
                 case Key.A when FocusManager?.GetFocusedElement() is not TextBox: vm.SelectAllCommand.Execute(null); e.Handled = true; break;
             }
@@ -201,6 +207,48 @@ public partial class MainWindow : Window
     }
 
     private void Exit_Click(object? sender, RoutedEventArgs e) => Close();
+
+    // ----- Copy / Cut / Paste -----
+
+    private void Cut_Click(object? sender, RoutedEventArgs e) => _ = CopyToClipboard(true);
+    private void Copy_Click(object? sender, RoutedEventArgs e) => _ = CopyToClipboard(false);
+    private void Paste_Click(object? sender, RoutedEventArgs e) => _ = PasteFromClipboard(false);
+    private void PasteNew_Click(object? sender, RoutedEventArgs e) => _ = PasteFromClipboard(true);
+
+    private async Task CopyToClipboard(bool cut)
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        var png = vm.CopyPixels(cut);
+        if (png == null || Clipboard is not { } cb) return;
+        try
+        {
+            using var ms = new MemoryStream(png);
+            await cb.SetBitmapAsync(new Avalonia.Media.Imaging.Bitmap(ms));
+        }
+        catch (Exception ex) { vm.StatusMessage += $" (Windows clipboard: {ex.Message})"; }
+    }
+
+    private async Task PasteFromClipboard(bool newLayer)
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        Avalonia.Media.Imaging.Bitmap? bmp = null;
+        try { if (Clipboard is { } cb) bmp = await cb.TryGetBitmapAsync(); }
+        catch { bmp = null; }
+        if (bmp != null && !vm.ClipboardIsOurs(bmp.PixelSize.Width, bmp.PixelSize.Height))
+        {
+            using var ms = new MemoryStream();
+#pragma warning disable CS0618 // the default PNG encoder is what we want here
+            bmp.Save(ms);
+#pragma warning restore CS0618
+            ms.Position = 0;
+            using var sk = SkiaSharp.SKBitmap.Decode(ms);
+            if (sk == null) { vm.StatusMessage = "The clipboard image could not be read"; return; }
+            var view = MapCanvas.VisibleDocRect;
+            vm.PasteImage(sk, view.Center.X, view.Center.Y);
+            return;
+        }
+        if (vm.ClipboardIsOurs(bmp?.PixelSize.Width ?? -1, bmp?.PixelSize.Height ?? -1) || bmp == null) vm.PasteOwn(newLayer);
+    }
 
     // ----- Unsaved changes and recovery -----
 
@@ -336,6 +384,7 @@ public partial class MainWindow : Window
     {
         if (sender is not MenuItem { DataContext: LayerNode n, Tag: string tag } || Vm is not { } vm) return;
         if (tag.StartsWith("mode:")) n.BlendMode = tag[5..];
+        else if (tag.StartsWith("role:")) vm.SetLayerType(n, Enum.Parse<LayerRole>(tag[5..]));
         else if (tag.StartsWith("op:")) n.Opacity = double.Parse(tag[3..]);
         else switch (tag)
         {
@@ -416,20 +465,39 @@ public partial class MainWindow : Window
         return null;
     }
 
+    /// <summary>The tree item whose header was hit outside its row (indent or fold arrow), else null.</summary>
+    private static TreeViewItem? FoldAreaItem(Visual? v)
+    {
+        if (v == null || RowAt(v) != null) return null;
+        for (; v != null; v = v.GetVisualParent())
+        {
+            if (v is Avalonia.Controls.Presenters.ItemsPresenter) return null; // the children area, not the header
+            if (v is TreeViewItem tvi) return tvi;
+        }
+        return null;
+    }
+
+    /// <summary>A double-click on the eye or lock must not fold the era (per the user).</summary>
+    private void LayerTree_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+            if (v is ToggleButton { Name: not "PART_ExpandCollapseChevron" }) { e.Handled = true; return; }
+    }
+
     private void LayerTree_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(LayerTree).Properties.IsRightButtonPressed)
+        // The fold area (per the user): everything left of a folder's row, arrow included.
+        // Left-click opens / folds it, right-click opens the row's menu.
+        if (FoldAreaItem(e.Source as Visual) is { DataContext: LayerNode { IsEra: true } folder } item)
         {
-            // Right-click on the fold arrow opens the era's menu (per the user).
-            for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
-                if (v is ToggleButton { Name: "PART_ExpandCollapseChevron" })
-                {
-                    var item = v.FindAncestorOfType<TreeViewItem>();
-                    var row = item?.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext == item.DataContext);
-                    if (row?.ContextMenu is { } menu) { menu.Open(row); e.Handled = true; }
-                    return;
-                }
-            return;
+            var props = e.GetCurrentPoint(LayerTree).Properties;
+            if (props.IsLeftButtonPressed) { folder.IsExpanded = !folder.IsExpanded; e.Handled = true; return; }
+            if (props.IsRightButtonPressed)
+            {
+                var row = item.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext == folder);
+                if (row?.ContextMenu is { } menu) { menu.Open(row); e.Handled = true; }
+                return;
+            }
         }
         if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) return;
         // Shift+click on an eye: show only this layer (again: everything back).

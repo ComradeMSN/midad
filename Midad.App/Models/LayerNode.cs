@@ -40,7 +40,7 @@ public partial class LayerNode : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(RoleSuffix))] private LayerRole _role;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip), nameof(EyeOpacity))] private bool _isVisible = true;
 
-    partial void OnIsVisibleChanged(bool value) => NotifyChildrenEyes();
+    partial void OnIsVisibleChanged(bool value) { OnPropertyChanged(nameof(ListedInPanel)); NotifyChildrenEyes(); }
 
     private void NotifyChildrenEyes()
     {
@@ -49,6 +49,7 @@ public partial class LayerNode : ObservableObject
             c.OnPropertyChanged(nameof(EyeTip));
             c.OnPropertyChanged(nameof(EyeOpacity));
             c.OnPropertyChanged(nameof(HiddenByParent));
+            c.OnPropertyChanged(nameof(ListedInPanel));
             c.NotifyChildrenEyes();
         }
     }
@@ -63,8 +64,16 @@ public partial class LayerNode : ObservableObject
         }
     }
 
+    /// <summary>"Only shown layers" filter of the panel (per the user).</summary>
+    public static bool OnlyShown { get; private set; }
+    public static event Action? OnlyShownChanged;
+    public static void SetOnlyShown(bool on) { OnlyShown = on; OnlyShownChanged?.Invoke(); }
+    public bool ListedInPanel => !OnlyShown || (IsVisible && !HiddenByParent);
+    public void RaiseListed() => OnPropertyChanged(nameof(ListedInPanel));
+
     public double EyeStroke => Group == 0 ? 1.25 : 1.75;
-    public double EyeOpacity => IsVisible && HiddenByParent ? 0.35 : 1;
+    /// <summary>Faded when hidden, and when on but hidden by its folder (per the user, both grey-ish).</summary>
+    public double EyeOpacity => !IsVisible || HiddenByParent ? 0.4 : 1;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(LockIcon), nameof(LockTip))] private bool _isLocked;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ModeTag), nameof(HasModeTag), nameof(ModeBrush))] private string _blendMode = "Normal";
     [ObservableProperty] private double _opacity = 100;

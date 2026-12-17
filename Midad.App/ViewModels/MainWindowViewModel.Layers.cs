@@ -262,7 +262,7 @@ public partial class MainWindowViewModel
         AfterEdit($"Deleted {(n.IsEra ? "era" : "layer")} \"{n.Name}\"");
     }
 
-    /// <summary>Paint.NET's Merge Layer Down (Ctrl+M): the selected layer is drawn onto the one below, then removed.</summary>
+    /// <summary>Paint.NET's Merge Layer Down (Ctrl+E; Ctrl+M is Move Selection outline): the selected layer is drawn onto the one below, then removed.</summary>
     [RelayCommand]
     private void MergeLayerDown()
     {
@@ -378,6 +378,30 @@ public partial class MainWindowViewModel
         if (n.Role == LayerRole.Reference) n.Opacity = 50;
         StatusMessage = $"{n.Name} is now {(n.Role == LayerRole.Reference ? "a Reference (.ref)" : "an Era Map Layer")}";
     }
+
+    // ---------------- Layer type, list filter ----------------
+
+    /// <summary>Right-click "Layer Type" (per the user, e.g. Topography). One undo step.</summary>
+    public void SetLayerType(LayerNode n, LayerRole role)
+    {
+        if (n.IsEra) { StatusMessage = "An era folder has no layer type; pick one of its layers"; return; }
+        n.Role = role;
+        if (role == LayerRole.Topography && n.BlendMode == "Normal") n.BlendMode = "Multiply";
+        if (role == LayerRole.Reference && n.Opacity == 100) n.Opacity = 50;
+        StatusMessage = $"{n.Name} is now a {role} layer";
+    }
+
+    /// <summary>Lists only shown layers in the panel.</summary>
+    [ObservableProperty] private bool _onlyShownLayers;
+
+    partial void OnOnlyShownLayersChanged(bool value)
+    {
+        LayerNode.SetOnlyShown(value);
+        foreach (var x in Document.AllNodes()) x.RaiseListed();
+        StatusMessage = value ? "Listing only shown layers" : "Listing every layer";
+    }
+
+    [RelayCommand] private void ToggleOnlyShown() => OnlyShownLayers = !OnlyShownLayers;
 
     // ---------------- One-at-a-time groups, solo ----------------
 

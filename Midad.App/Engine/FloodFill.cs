@@ -163,14 +163,13 @@ public static unsafe class FloodFill
         ulong Avail(int wx, int yy) => MatchWord(wx, yy) & ~result.Word(wx, yy);
         bool AvailAt(int px, int py) => (uint)px < (uint)w && ((Avail(px >> 6, py) >> (px & 63)) & 1) != 0;
 
-        // Gap Jump neighbourhood: every offset within radius N+1 (excluding the plain 4-neighbours).
-        var jump = new List<(int dx, int dy)>();
+        // Gap Jump neighbourhood: a disc of radius N+1, kept as one horizontal half-width per row so
+        // it is scanned 64 pixels at a time (fast even at 35 px).
+        var jump = new List<(int dy, int half)>();
         if (gapJump > 0)
         {
             var r = gapJump + 1;
-            for (var dy = -r; dy <= r; dy++)
-            for (var dx = -r; dx <= r; dx++)
-                if (dx * dx + dy * dy <= r * r && Math.Abs(dx) + Math.Abs(dy) > 1) jump.Add((dx, dy));
+            for (var dy = -r; dy <= r; dy++) jump.Add((dy, (int)Math.Floor(Math.Sqrt(r * r - dy * dy))));
         }
 
         var stack = new Stack<(int x, int y)>();
@@ -233,10 +232,23 @@ public static unsafe class FloodFill
                 {
                     var i = wx * 64 + BitOperations.TrailingZeroCount(edges);
                     edges &= edges - 1;
-                    foreach (var (dx, dy) in jump)
+                    foreach (var (dy, half) in jump)
                     {
-                        int px = i + dx, py = sy + dy;
-                        if ((uint)py < (uint)h && AvailAt(px, py)) stack.Push((px, py));
+                        var py = sy + dy;
+                        if ((uint)py >= (uint)h) continue;
+                        int lo = Math.Max(0, i - half), hi = Math.Min(w - 1, i + half);
+                        var carry = 0UL;
+                        for (var jw = lo >> 6; jw <= hi >> 6; jw++)
+                        {
+                            var a = Avail(jw, py) & RangeMask(jw, lo, hi);
+                            var starts = a & ~((a << 1) | carry);
+                            carry = a >> 63;
+                            while (starts != 0)
+                            {
+                                stack.Push((jw * 64 + BitOperations.TrailingZeroCount(starts), py));
+                                starts &= starts - 1;
+                            }
+                        }
                     }
                 }
             }

@@ -38,11 +38,23 @@ public partial class MainWindowViewModel
         Document.Settings.LockColors = LockColors.Select(c => $"#{c.Color.R:X2}{c.Color.G:X2}{c.Color.B:X2}").ToList();
     }
 
-    /// <summary>Adds the primary colour (pick it with the Color Picker first) to Border-Lock.</summary>
+    private bool _pickForLock;
+
+    /// <summary>
+    /// Border-Lock "+" (per the user): switches to the Color Picker; the next colour clicked on the
+    /// map is added to Border-Lock and the previous tool comes back. Esc or another tool cancels.
+    /// </summary>
     [RelayCommand]
     private void AddLockColor()
     {
-        var c = PrimaryColor;
+        _pickForLock = true;
+        SelectToolByKey("K");
+        _pickForLock = true;
+        StatusMessage = "Click a colour on the map to add it to Border-Lock (Esc to cancel)";
+    }
+
+    public void AddLockColorValue(Color c)
+    {
         if (LockColors.Any(x => x.Color.R == c.R && x.Color.G == c.G && x.Color.B == c.B))
         {
             StatusMessage = "That colour is already locked";
