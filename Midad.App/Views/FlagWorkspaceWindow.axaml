@@ -4,7 +4,7 @@
         x:CompileBindings="False"
         Title="Flags workspace: add flags to your library"
         Icon="avares://Midad/Assets/midad.ico"
-        Width="1180" Height="860" MinWidth="760" MinHeight="560"
+        Width="1121" Height="817" MinWidth="760" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource PanelBrush}">
   <!-- per the user: type the country, Enter; every flag from its Wikipedia flag page, newest first; pick a name; save -->
@@ -58,6 +58,12 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+      <StackPanel Orientation="Horizontal" Spacing="8" ToolTip.Tip="The years this flag was used. Filled in from Wikipedia when known; type them when they are not (the file is named Country_StartYear.png).">
+        <TextBlock Classes="lbl" Text="Used from" VerticalAlignment="Center" />
+        <TextBox Width="70" Text="{Binding StartYear}" PlaceholderText="year" />
+        <TextBlock Classes="lbl" Text="to" VerticalAlignment="Center" />
+        <TextBox Width="70" Text="{Binding EndYear}" PlaceholderText="year / now" />
+      </StackPanel>
       <Grid ColumnDefinitions="Auto,*,Auto,*" >
         <TextBlock Classes="lbl" Text="English" VerticalAlignment="Center" Margin="0,0,8,0" />
         <TextBox Grid.Column="1" Text="{Binding NameEn}" />

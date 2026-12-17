@@ -13,6 +13,12 @@ public sealed record WikiFlag(string Country, string FileTitle, int? From, int? 
 {
     /// <summary>Found in the box at the top of the page (today's flags), not in the history part.</summary>
     public bool FromTopBox { get; init; }
+    /// <summary>The page section it was shown in ("Ba'athist Syria (1963–2024)"); searched like a name.</summary>
+    public string Section { get; init; } = "";
+    /// <summary>The small picture Wikipedia itself shows (already made, so it loads fast).</summary>
+    public string? ThumbUrl { get; init; }
+    /// <summary>Where it was found: "Wikipedia" or "Wikidata".</summary>
+    public string Found { get; init; } = "Wikipedia";
     /// <summary>Every year in the top box's "Adopted" line (Germany: 1919, 1949, 1990).</summary>
     public int[] AdoptedYears { get; init; } = [];
 
@@ -73,7 +79,7 @@ public static class WikiFlags
 
     // parts of the page that hold no flag history
     private static readonly Regex SkipSection = new(
-        @"^(see also|references|notes|sources|further reading|external links|bibliography|citations|proposed|proposals|proposed designs|design|specifications?|construction|colou?rs?|colou?r scheme|flag[- ]flying days|protocol|vertical flags|usage|display|in popular culture|gallery of proposals|etiquette|legal|law)",
+        @"^(see also|references|notes|sources|further reading|external links|bibliography|citations|proposed|proposals|proposed designs|flag[- ]flying days|protocol|vertical flags|usage|display|in popular culture|gallery of proposals|etiquette|legal|law)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex SubdivisionWords = new(
@@ -97,14 +103,98 @@ public static class WikiFlags
     /// The flags on "Flag of {country}" (redirects followed: "Soviet Union" finds "Flag of the Soviet Union"),
     /// newest first; progress gets (done, total, what) as the page and pictures come in.
     /// </summary>
-    public static async Task<(string Country, List<WikiFlag> Flags)> FetchAsync(string country, CancellationToken ct = default)
+    public static async Task<(string Country, List<WikiFlag> Flags)> FetchAsync(string country, CancellationToken ct = default) =>
+        await FetchAsync(country, true, ct);
+
+    /// <summary>As above; withWikidata false reads only the Wikipedia page (fast), for showing results at once.</summary>
+    public static async Task<(string Country, List<WikiFlag> Flags)> FetchAsync(string country, bool withWikidata, CancellationToken ct)
     {
         country = country.Trim();
         var (title, html) = await PageAsync("Flag of " + country, ct);
         if (html == null) (title, html) = await PageAsync("Flag of the " + country, ct);
         if (html == null) return (country, []);
         var name = Regex.Replace(title!, @"^(?:National\s+)?[Ff]lags?\s+of\s+(?:the\s+)?", "").Trim();
-        return (name, Parse(name, html));
+        var flags = Parse(name, html);
+        if (withWikidata)
+            try { flags = Combine(flags, await WikidataFlagsAsync(name, ct)); }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException) { }
+        return (name, flags);
+    }
+
+    /// <summary>
+    /// Adds the flags Wikidata knows that the page does not show (Iraq's page has no 1991-2004 flag), and fills in
+    /// years the page left out.
+    /// </summary>
+    public static List<WikiFlag> Combine(List<WikiFlag> page, List<WikiFlag> data)
+    {
+        var byFile = page.ToDictionary(f => f.FileTitle, StringComparer.OrdinalIgnoreCase);
+        var list = new List<WikiFlag>(page);
+        foreach (var d in data)
+        {
+            if (byFile.TryGetValue(d.FileTitle, out var p))
+            {
+                var i = list.IndexOf(p);
+                if (p.From == null && d.From != null) list[i] = p with { From = d.From, To = d.To, Current = d.Current };
+                if (p.State.Length == 0 && d.State.Length > 0) list[i] = list[i] with { State = d.State };
+                // today's flag: Wikidata's start year when it is one of the page's "Adopted" years (Germany: 1949)
+                if (p.Current && d.Current && d.State.Length == 0 && d.From is { } df && p.AdoptedYears.Contains(df)) list[i] = list[i] with { From = df };
+            }
+            else if (d.From != null || d.Current)
+            {
+                list.Add(d);
+                byFile[d.FileTitle] = d;
+            }
+        }
+        return Newest(list);
+    }
+
+    /// <summary>
+    /// The flags Wikidata lists for the country and the states before / after it (two steps: Kingdom of Iraq,
+    /// Ba'athist Iraq ...), with the years each flag was used.
+    /// </summary>
+    public static async Task<List<WikiFlag>> WikidataFlagsAsync(string country, CancellationToken ct = default)
+    {
+        var url = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=1&search=" + Uri.EscapeDataString(country);
+        using var s = JsonDocument.Parse(Encoding(await DownloadAsync(url, ct)));
+        var hit = s.RootElement.GetProperty("search").EnumerateArray().FirstOrDefault();
+        if (hit.ValueKind != JsonValueKind.Object) return [];
+        var qid = hit.GetProperty("id").GetString();
+        var q = $@"SELECT ?s ?sLabel ?flag ?start ?end ?sStart ?sEnd WHERE {{
+  {{ VALUES ?s {{ wd:{qid} }} }} UNION {{ wd:{qid} wdt:P1365 ?s }} UNION {{ wd:{qid} wdt:P1365/wdt:P1365 ?s }} UNION {{ wd:{qid} wdt:P1366 ?s }}
+  UNION {{ ?s wdt:P1366 wd:{qid} }} UNION {{ ?s wdt:P1366/wdt:P1366 wd:{qid} }} UNION {{ ?s wdt:P1365 wd:{qid} }}
+  ?s p:P41 ?st . ?st ps:P41 ?flag .
+  OPTIONAL {{ ?st pq:P580 ?start }} OPTIONAL {{ ?st pq:P582 ?end }}
+  OPTIONAL {{ ?s wdt:P571 ?sStart }} OPTIONAL {{ ?s wdt:P576 ?sEnd }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language ""en"". }}
+}} LIMIT 400";
+        using var r = JsonDocument.Parse(Encoding(await DownloadAsync("https://query.wikidata.org/sparql?format=json&query=" + Uri.EscapeDataString(q), ct)));
+        var list = new List<WikiFlag>();
+        static int? Year(JsonElement b, string k) =>
+            b.TryGetProperty(k, out var v) && int.TryParse(v.GetProperty("value").GetString()!.TrimStart('+', '-').Split('-')[0], out var y) ? y : null;
+        foreach (var b in r.RootElement.GetProperty("results").GetProperty("bindings").EnumerateArray())
+        {
+            var s2 = b.GetProperty("s").GetProperty("value").GetString()!;
+            var label = b.TryGetProperty("sLabel", out var l) ? l.GetProperty("value").GetString() ?? "" : "";
+            var file = Uri.UnescapeDataString(b.GetProperty("flag").GetProperty("value").GetString()!.Split('/').Last()).Replace('_', ' ');
+            var self = s2.EndsWith("/" + qid, StringComparison.Ordinal);
+            int? from = Year(b, "start"), to = Year(b, "end");
+            if (from == null && !self) { from = Year(b, "sStart"); to ??= Year(b, "sEnd"); }
+            if (to == null && !self) to = Year(b, "sEnd");
+            if (FileYears(file, country) is { Success: true } fy)
+            {
+                from = int.Parse(fy.Groups["a"].Value);
+                to = int.TryParse(fy.Groups["b"].Value, out var fb) ? fb : null;
+            }
+            var current = to == null && self && from != null;
+            if (to == null && !current && from == null) continue;
+            var named = Regex.Match(file, @"^(?:Flag|Flags) of (?:the )?(?<x>[^(]+)");
+            var kind = self || ShareStem(label, country) || named.Success && ShareStem(named.Groups["x"].Value, country) ? FlagKind.National : FlagKind.Other;
+            if (OtherWords.IsMatch(file)) kind = FlagKind.Other;
+            list.Add(new WikiFlag(country, file, from, to, current, self ? "" : label, "", kind) { Found = "Wikidata", Section = self ? "" : label });
+        }
+        // one row per picture: the one with the most years
+        return list.GroupBy(f => f.FileTitle, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(f => (f.From != null ? 1 : 0) + (f.To != null || f.Current ? 1 : 0)).First()).ToList();
     }
 
     /// <summary>The flags on one page, by its exact title ("Union Jack", "Flags of the Ottoman Empire").</summary>
@@ -159,7 +249,7 @@ public static class WikiFlags
             int[] adopted = [];
             var current = false;
             var m = YearRange.Match(all);
-            var fileYears = YearRange.Match(file);
+            var fileYears = FileYears(file, country);
             var headYears = YearRange.Match(head);
             var pick = fileYears.Success ? fileYears : m.Success ? m : headYears.Success ? headYears : null;
             if (pick != null)
@@ -207,22 +297,54 @@ public static class WikiFlags
                 kind = Regex.IsMatch(lead, @"national flag|state flag|civil flag|civil and state", RegexOptions.IgnoreCase) ? FlagKind.National : FlagKind.Other;
             else kind = FlagKind.National;
 
-            // the state that used it: "Kingdom of Egypt (1922–1953)" from the heading, or "Flag of the Kingdom of Egypt" in the caption
+            // "Flag of Egypt" shown on Iraq's page (same design): another country's flag, unless its own years are in the name
+            var other = Regex.Match(file, @"^(?:Flag|Civil flag|State flag|National flag|Flags) of (?:the )?(?<x>[^(.,]+)");
+            if (kind == FlagKind.National && other.Success && !ShareStem(other.Groups["x"].Value, country) && !YearRange.IsMatch(caption) && !YearRange.IsMatch(file) && !Regex.IsMatch(file, @"\b1[5-9]\d\d|\b20\d\d"))
+                kind = FlagKind.Other;
+
+            // the state that used it: "Kingdom of Egypt (1922–1953)" or "Ba'athist Syria" from the heading,
+            // or "Flag of the Kingdom of Egypt" in the caption
             var state = "";
             var headName = Regex.Replace(head, @"\s*[\(\[].*$|\s+[–—-]\s+.*$", "").Trim();
-            if (StateWords.IsMatch(headName) && headName.Length < 70) state = headName;
+            if ((StateWords.IsMatch(headName) || ShareStem(headName, country)) && headName.Length < 70 && !headName.Equals(country, StringComparison.OrdinalIgnoreCase)) state = headName;
             else if (FlagOf.Match(all) is { Success: true } fo && StateWords.IsMatch(fo.Groups["s"].Value)) state = fo.Groups["s"].Value.Trim();
-            flags.Add(new WikiFlag(country, file, from, to, current, state, caption.Trim(), kind) { FromTopBox = head.Length == 0, AdoptedYears = adopted });
+            var thumb = Regex.Match(raw, @"<img[^>]+src=""(?<u>//upload\.wikimedia\.org/[^""]+|//thumb\.wikimedia\.org/[^""]+)""");
+            flags.Add(new WikiFlag(country, file, from, to, current, state, caption.Trim(), kind)
+            {
+                FromTopBox = head.Length == 0, AdoptedYears = adopted, Section = head,
+                ThumbUrl = thumb.Success ? "https:" + WebUtility.HtmlDecode(thumb.Groups["u"].Value) : null,
+            });
         }
         // a picture shown more than once (top box and history part): one flag, with the years / state that were found
         var merged = new List<WikiFlag>();
         foreach (var g in flags.GroupBy(f => f.FileTitle, StringComparer.OrdinalIgnoreCase))
         {
-            var withYears = g.FirstOrDefault(f => f.AdoptedYears.Length > 0) ?? g.FirstOrDefault(f => f.From != null && !f.FromTopBox) ?? g.FirstOrDefault(f => f.From != null) ?? g.First();
+            // the history part counts more than the design / colour tables
+            var hist = g.OrderBy(f => DesignPart.IsMatch(f.Section) ? 1 : 0).ToList();
+            var withYears = g.FirstOrDefault(f => f.AdoptedYears.Length > 0) ?? hist.FirstOrDefault(f => f.From != null && !f.FromTopBox) ?? g.FirstOrDefault(f => f.From != null) ?? g.First();
             var kind = g.Any(f => f.Kind == FlagKind.National) ? FlagKind.National : g.First().Kind;
-            var state = g.Select(f => f.State).FirstOrDefault(x => x.Length > 0) ?? "";
-            merged.Add(withYears with { Kind = kind, State = state, Current = g.Any(f => f.Current) && (withYears.To == null || withYears.To >= DateTime.Now.Year - 1) });
+            var state = hist.Select(f => f.State).FirstOrDefault(x => x.Length > 0) ?? "";
+            var section = hist.Select(f => f.Section).FirstOrDefault(x => x.Length > 0 && !DesignPart.IsMatch(x)) ?? "";
+            merged.Add(withYears with { Kind = kind, State = state, Section = section, Current = g.Any(f => f.Current) && (withYears.To == null || withYears.To >= DateTime.Now.Year - 1) });
         }
+        // a flag shown only in a design table gets the history section its years fall in
+        // (Syria 1963-1972 and 1972-1980: "Ba'athist Syria (1963–2024)")
+        var periods = Regex.Matches(html, @"<h[2-4][^>]*>(?<h>.*?)</h[2-4]>").Select(m => Text(m.Groups["h"].Value))
+            .Select(h => (Head: h, Y: YearRange.Match(h))).Where(x => x.Y.Success && !DesignPart.IsMatch(x.Head))
+            .Select(x => (x.Head, A: int.Parse(x.Y.Groups["a"].Value), B: int.TryParse(x.Y.Groups["b"].Value, out var b) ? b : DateTime.Now.Year)).ToList();
+        for (var i = 0; i < merged.Count; i++)
+        {
+            var f = merged[i];
+            if (f.From is not { } y || f.FromTopBox && f.Current) continue;
+            var own = YearRange.Match(f.Section);
+            if (own.Success && int.Parse(own.Groups["a"].Value) <= y && (int.TryParse(own.Groups["b"].Value, out var ob) ? ob : DateTime.Now.Year) >= y) continue;
+            var fit = periods.Where(p => p.A <= y && p.B >= y).OrderBy(p => p.B - p.A).FirstOrDefault();
+            if (fit.Head == null) continue;
+            var name = Regex.Replace(fit.Head, @"\s*[\(\[].*$|\s+[–—-]\s+.*$", "").Trim();
+            var st = (StateWords.IsMatch(name) || ShareStem(name, country)) && name.Length < 70 && !name.Equals(country, StringComparison.OrdinalIgnoreCase) ? name : f.State;
+            merged[i] = f with { Section = fit.Head, State = st };
+        }
+
         // today's flag: of the years in "Adopted", the first one after the previous flag ended
         // (Germany 1919 / 1949 / 1990 after a flag that ended in 1945: 1949; Russia after the 1991-1993 flag: 1993)
         for (var i = 0; i < merged.Count; i++)
@@ -234,7 +356,12 @@ public static class WikiFlags
             merged[i] = f with { From = pick };
         }
         flags = merged;
-        // newest first (per the user); flags with no years at the end, in page order
+        return Newest(flags);
+    }
+
+    /// <summary>Newest first (per the user); today's flags on top; flags with no years at the end, in page order.</summary>
+    public static List<WikiFlag> Newest(List<WikiFlag> flags)
+    {
         return flags.Select((f, i) => (f, i))
             .OrderByDescending(x => x.f.Current && x.f.From != null ? 1 : 0)
             .ThenByDescending(x => x.f.From ?? int.MinValue)
@@ -242,7 +369,31 @@ public static class WikiFlags
             .Select(x => x.f).ToList();
     }
 
+    private static readonly Regex DesignPart = new(@"^(design|colou?rs?|colou?r scheme|construction|specifications?|symbolism|gallery)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static readonly Regex FlagWord = new(@"flag|flagge|drapeau|bandera|bandeira|bandiera|vlag|ensign|banner|standard|pavillon|bayra|sancak|знам|флаг|σημαία", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// The years in a file name; for a picture used by several countries ("Flag of the United Arab Republic (1958–1971),
+    /// Flag of Syria (1980–2024)") the years next to this country's name.
+    /// </summary>
+    public static Match FileYears(string file, string country)
+    {
+        var parts = Regex.Matches(file, @"(?:Flag|Flags) of (?:the )?(?<x>[^(]+)\((?<y>[^)]*)\)").ToList();
+        foreach (var part in parts.OrderBy(p => p.Groups["x"].Value.Trim().Equals(country, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+            if (ShareStem(part.Groups["x"].Value, country) && YearRange.Match(part.Groups["y"].Value) is { Success: true } ym) return ym;
+        return YearRange.Match(file);
+    }
+
+    /// <summary>Same country by the start of its words: "German Confederation" and Germany, "Iraqi" and Iraq.</summary>
+    public static bool ShareStem(string a, string country)
+    {
+        var stems = country.Split(' ', '-').Where(w => w.Length >= 4 && !Generic.Contains(w)).Select(w => w[..Math.Min(4, w.Length)]).ToList();
+        if (stems.Count == 0) return a.Contains(country, StringComparison.OrdinalIgnoreCase);
+        return stems.All(st => a.Contains(st, StringComparison.OrdinalIgnoreCase));
+    }
+    private static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase)
+        { "Kingdom", "Republic", "Empire", "State", "States", "Free", "Democratic", "People's", "United", "Union", "Islamic", "Federal", "Socialist" };
 
     private static string FirstWords(string s, int n) => string.Join(' ', s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(n));
 

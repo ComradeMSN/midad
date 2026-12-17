@@ -413,6 +413,14 @@ public partial class MainWindow : Window
 
     // ---------------- flag library (Phase 3) ----------------
 
+    // Enter in the "Started in" box sets the picked flag's year
+    private void PickedYear_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || DataContext is not MainWindowViewModel vm) return;
+        e.Handled = true;
+        vm.ApplyPickedYearCommand.Execute(null);
+    }
+
     private void FlagCard_Pressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.PickedFlag = card;

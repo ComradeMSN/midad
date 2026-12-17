@@ -3,6 +3,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Midad.Engine;
+using System.Text.RegularExpressions;
 using SkiaSharp;
 
 namespace Midad.ViewModels;
@@ -13,8 +14,8 @@ public partial class FlagResult : ObservableObject
     public FlagResult(WikiFlag f) { Flag = f; }
     public WikiFlag Flag { get; }
     /// <summary>"1922 to 1958": the period is the title (per the user: you know the country, the years tell them apart).</summary>
-    public string Title => Flag.Period.Length > 0 ? Flag.Period : "years unknown";
-    public string Subtitle => Flag.State;
+    public string Title => Flag.Period.Length > 0 ? Flag.Period : "year unknown: type it below";
+    public string Subtitle => Flag.State.Length > 0 ? Flag.State : Flag.Found == "Wikidata" ? "(from Wikidata)" : "";
     public string Tip => $"{Flag.FileTitle}\n{Flag.Caption}".Trim();
     public string KindText => Flag.Kind switch { FlagKind.Subdivision => "province / city", FlagKind.Other => "other flag", _ => "" };
     [ObservableProperty] private Bitmap? _preview;
@@ -84,9 +85,15 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     partial void OnShowOtherChanged(bool value) => ApplyFilter();
     partial void OnYearChanged(string value) => ApplyFilter();
 
+    /// <summary>Start / end year, filled from the page and editable (per the user: type it when it is unknown).</summary>
+    [ObservableProperty] private string _startYear = "";
+    [ObservableProperty] private string _endYear = "";
+
     partial void OnSelectedResultChanged(FlagResult? value)
     {
         OnPropertyChanged(nameof(HasResult));
+        StartYear = value?.Flag.From?.ToString() ?? "";
+        EndYear = value == null ? "" : value.Flag.Current ? "now" : value.Flag.To?.ToString() ?? "";
         _ = FillNames(value);
     }
 
@@ -129,13 +136,14 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         _all.Clear();
         Results.Clear();
         SelectedResult = null;
+        _previewsDone = _previewsTotal = 0;
         IsBusy = true;
         Progress = 5;
         ProgressText = "Reading Wikipedia...";
         Status = $"Looking for the flags of {name}...";
         try
         {
-            var (country, flags) = await WikiFlags.FetchAsync(name, ct);
+            var (country, flags) = await WikiFlags.FetchAsync(name, false, ct);
             if (ct.IsCancellationRequested) return;
             if (flags.Count == 0)
             {
@@ -146,29 +154,40 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             _countryAr = "";
             _acronyms = [];
             foreach (var f in flags) _all.Add(new FlagResult(f));
-            Progress = 20;
+            IsBusy = false;
+            ApplyFilter();
+            IsBusy = true;
+            var previews = LoadPreviews(_all.ToList(), ct);
+            // then the flags the page does not show (Wikidata) and the Arabic names
+            Progress = 30;
+            ProgressText = "More flags from Wikidata...";
+            try
+            {
+                var extra = await WikiFlags.WikidataFlagsAsync(country, ct);
+                var combined = WikiFlags.Combine(_all.Select(r => r.Flag).ToList(), extra);
+                var known = _all.ToDictionary(r => r.Flag.FileTitle, StringComparer.OrdinalIgnoreCase);
+                var added = new List<FlagResult>();
+                _all.Clear();
+                foreach (var f in combined)
+                {
+                    if (known.TryGetValue(f.FileTitle, out var r) && r.Flag == f) _all.Add(r);
+                    else { var nr = new FlagResult(f) { Preview = known.TryGetValue(f.FileTitle, out var o) ? o.Preview : null }; _all.Add(nr); if (nr.Preview == null) added.Add(nr); }
+                }
+                IsBusy = false; ApplyFilter(); IsBusy = true;
+                await previews;
+                previews = LoadPreviews(added, ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { }
+            Progress = 60;
             ProgressText = "Arabic names...";
             var n = await NamesOf(country, ct);
             _countryEn = Pretty(n.En, country);
             _countryAr = n.Ar;
             _acronyms = n.Acr;
-            IsBusy = false;
-            ApplyFilter();
-            IsBusy = true;
-            // pictures: the shown ones first, then the hidden ones
-            var order = Results.Concat(_all.Except(Results)).ToList();
-            for (var i = 0; i < order.Count; i++)
-            {
-                Progress = 25 + 75.0 * i / order.Count;
-                ProgressText = $"Pictures {i + 1} of {order.Count}";
-                try
-                {
-                    var bytes = await WikiFlags.PictureAsync(order[i].Flag, 250, ct);
-                    using var ms = new MemoryStream(bytes);
-                    order[i].Preview = Bitmap.DecodeToHeight(ms, 80);
-                }
-                catch (Exception ex) when (ex is HttpRequestException or ArgumentException or InvalidOperationException or IOException) { }
-            }
+            _ = FillNames(SelectedResult);
+            Progress = 70;
+            ProgressText = "Pictures...";
+            await previews;
         }
         catch (OperationCanceledException) { return; }
         catch (HttpRequestException)
@@ -185,6 +204,35 @@ public partial class FlagWorkspaceViewModel : ObservableObject
                 if (_all.Count > 0) ApplyFilter();
             }
         }
+    }
+
+    private int _previewsDone, _previewsTotal;
+
+    /// <summary>Small pictures, three at a time, from the copies Wikipedia already made (fast).</summary>
+    private async Task LoadPreviews(List<FlagResult> list, CancellationToken ct)
+    {
+        _previewsTotal += list.Count;
+        using var gate = new SemaphoreSlim(3);
+        await Task.WhenAll(list.Select(async r =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var bytes = r.Flag.ThumbUrl != null
+                    ? await WikiFlags.DownloadAsync(r.Flag.ThumbUrl, ct)
+                    : await WikiFlags.PictureAsync(r.Flag, 250, ct);
+                using var ms = new MemoryStream(bytes);
+                var bmp = Bitmap.DecodeToHeight(ms, 80);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => r.Preview = bmp);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or ArgumentException or InvalidOperationException or IOException) { }
+            finally
+            {
+                gate.Release();
+                var done = Interlocked.Increment(ref _previewsDone);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsBusy) ProgressText = $"Pictures {done} of {_previewsTotal}"; });
+            }
+        }));
     }
 
     // "Egypt" stays as typed by Wikipedia; Wikidata's label is used only when it is the same country spelled better
@@ -255,6 +303,10 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
+    /// <summary>Words to find the flag by (per the user: "Ba'athist", "monarchy"): its state and page section.</summary>
+    public static string TagsOf(WikiFlag f) =>
+        string.Join(" | ", new[] { f.State, Regex.Replace(f.Section, @"\s*\(.*$", "") }.Where(x => x.Length > 0).Distinct());
+
     /// <summary>The library record: Country_StartYear, every name option kept, the chosen one (as edited) shown on the map.</summary>
     public FlagEntry MakeEntry(WikiFlag f)
     {
@@ -265,9 +317,12 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             Name = _countryEn, ShortEn = _countryEn, ShortAr = _countryAr,
             OfficialEn = state?.En ?? "", OfficialAr = state?.Ar ?? "",
             Acronym = acronym?.En ?? "",
-            Year = f.From, To = f.Current ? null : f.To, Current = f.Current,
+            Year = int.TryParse(StartYear.Trim(), out var sy) ? sy : f.From,
+            Current = EndYear.Trim().Equals("now", StringComparison.OrdinalIgnoreCase) || EndYear.Trim().Length == 0 && f.Current,
             Source = "Wikimedia Commons: " + f.FileTitle,
+            Tags = TagsOf(f),
         };
+        e.To = e.Current ? null : int.TryParse(EndYear.Trim(), out var ey) ? ey : f.To;
         var kind = SelectedName?.Kind ?? "Country name";
         e.Preferred = kind == "Acronym" ? "acronym" : kind == "Country name" ? "short" : "official";
         // the boxes may have been edited: they win for the chosen kind

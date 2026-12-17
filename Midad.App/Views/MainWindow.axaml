@@ -538,7 +538,12 @@
                   </Button>
                   <TextBlock Text="Flag Library" Classes="lbl" HorizontalAlignment="Left" VerticalAlignment="Center" />
                 </DockPanel>
-                <TextBox Classes="num" Text="{Binding FlagFilter}" ToolTip.Tip="Type a country to see all its flags (newest first), or a year to see the flags in use that year" />
+                <TextBox Classes="num" Text="{Binding FlagFilter}" ToolTip.Tip="Type a country to see all its flags (newest first), a year to see the flags in use that year, or a word like ba'athist or monarchy" />
+                <DockPanel IsVisible="{Binding HasPickedFlag}" ToolTip.Tip="The year the picked flag started being used. Type it and press Enter (the file is renamed Country_Year.png).">
+                  <TextBlock DockPanel.Dock="Left" Classes="lbl" Text="Started in" VerticalAlignment="Center" Margin="0,0,6,0" />
+                  <Button DockPanel.Dock="Right" Classes="flat" Width="NaN" Padding="6,0" Content="Set" Command="{Binding ApplyPickedYearCommand}" />
+                  <TextBox Classes="num" Text="{Binding PickedYearText}" KeyDown="PickedYear_KeyDown" />
+                </DockPanel>
                 <ScrollViewer MaxHeight="{Binding FlagListHeight}" HorizontalScrollBarVisibility="Disabled">
                   <ItemsControl ItemsSource="{Binding FlagCards}">
                     <ItemsControl.ItemsPanel>
@@ -546,7 +551,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Border Classes="flagcard" Classes.picked="{Binding IsPicked}" Width="64" Margin="0,0,4,4" Padding="2" CornerRadius="3" BorderThickness="1"
+                        <Border Classes="flagcard" Classes.picked="{Binding IsPicked}" Width="60" Margin="0,0,3,3" Padding="2" CornerRadius="3" BorderThickness="1"
                                 Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="FlagCard_Pressed">
                           <StackPanel Spacing="1">
                             <Image Source="{Binding Thumb}" Height="30" Stretch="Uniform" />
