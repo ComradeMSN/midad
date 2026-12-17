@@ -42,7 +42,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (newValue.Kind == ToolKind.Picker && oldValue != null && oldValue.Kind != ToolKind.Picker)
             _toolBeforePicker = oldValue;
-        if (newValue.Kind != ToolKind.Picker) _pickForLock = false; // another tool cancels the lock pick
+        if (newValue.Kind != ToolKind.Picker) { _pickForLock = false; _pickForGlow = false; } // another tool cancels the lock pick
         if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
         RememberPreviousTool(oldValue);
     }
@@ -138,6 +138,13 @@ public partial class MainWindowViewModel : ICanvasToolHost
         var merged = SelectedTool.Kind != ToolKind.Picker || SampleIndex == 1;
         var c = merged ? Document.SampleMerged(px, py) : PaintEngine.Sample(Document.Layer, px, py);
         var color = Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
+        if (_pickForGlow)
+        {
+            _pickForGlow = false;
+            AddGlowColorValue(color);
+            if (_toolBeforePicker != null) SelectedTool = _toolBeforePicker;
+            return;
+        }
         if (_pickForLock)
         {
             // Border-Lock "+": the clicked colour goes into the lock list, then back to the tool before.

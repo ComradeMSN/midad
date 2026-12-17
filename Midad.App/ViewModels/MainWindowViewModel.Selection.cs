@@ -308,6 +308,13 @@ public partial class MainWindowViewModel
     public void CancelPending()
     {
         if (_pin != null) { CancelPinAlign(); return; }
+        if (_pickForGlow)
+        {
+            _pickForGlow = false;
+            if (_toolBeforePicker != null) SelectedTool = _toolBeforePicker;
+            StatusMessage = "Glow colour not added";
+            return;
+        }
         if (_pickForLock)
         {
             _pickForLock = false;

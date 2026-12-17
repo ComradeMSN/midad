@@ -365,6 +365,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void GlowColor_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: SwatchItem s } c && Vm is { } vm && e.GetCurrentPoint(c).Properties.IsRightButtonPressed)
+        {
+            vm.RemoveGlowColor(s);
+            e.Handled = true;
+        }
+    }
+
+    private void GlowTint_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        Vm?.GlowColorFromPrimaryCommand.Execute(null);
+        e.Handled = true;
+    }
+
     private void Hex_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) { Vm?.CommitHex(); e.Handled = true; }

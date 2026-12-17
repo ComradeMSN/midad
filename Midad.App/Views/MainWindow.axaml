@@ -529,12 +529,48 @@
                           ToolTip.Tip="Layer opacity: click or drag to set, wheel to step, double-click to type a number" />
           </Grid>
 
+          <!-- Live Border Glow settings, for the selected Glow layer -->
+          <Border DockPanel.Dock="Top" IsVisible="{Binding SelectedLayer.IsGlow, FallbackValue=False}" Margin="6,0,6,4" Padding="6,4"
+                  BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3">
+            <StackPanel Spacing="4">
+              <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="The glow comes from these border / coastline colours. + then click a colour on the map to add one; right-click a chip to remove it.">
+                <TextBlock Classes="lbl" Text="From" VerticalAlignment="Center" />
+                <ItemsControl ItemsSource="{Binding GlowColors}" VerticalAlignment="Center">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Width="14" Height="14" Background="{Binding Brush}" BorderBrush="#FFFFFF" BorderThickness="1" ToolTip.Tip="{Binding Tip}" PointerPressed="GlowColor_Pressed" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Classes="flat" Width="20" Height="20" Command="{Binding AddGlowColorCommand}"
+                        ToolTip.Tip="Add a colour the glow comes from: click +, then click the colour on the map (a coastline, for example)">
+                  <Path Classes="icon" Data="{x:Static m:Icons.Plus}" />
+                </Button>
+                <TextBlock Classes="lbl" Text="Colour" Margin="8,0,0,0" VerticalAlignment="Center" />
+                <Border Width="18" Height="18" Background="{Binding GlowColorBrush}" BorderBrush="#FFFFFF" BorderThickness="1" Cursor="Hand"
+                        PointerPressed="GlowTint_Pressed" ToolTip.Tip="The glow's own colour: click to use your primary colour" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Classes="lbl" Text="Radius" VerticalAlignment="Center" />
+                <c:NumericStepper Width="54" Minimum="1" Maximum="60" Value="{Binding GlowRadius}" ToolTip.Tip="How far the glow spreads from the lines, in pixels" />
+                <TextBlock Classes="lbl" Text="Strength" Margin="6,0,0,0" VerticalAlignment="Center" />
+                <c:NumericStepper Width="58" Minimum="10" Maximum="400" Value="{Binding GlowStrength}" ToolTip.Tip="How dense the glow is, in % (the layer's Opacity fades it too)" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Classes="lbl" Text="Tolerance" VerticalAlignment="Center" />
+                <c:NumericStepper Width="54" Minimum="0" Maximum="100" Value="{Binding GlowTolerance}" ToolTip.Tip="How close a pixel must be to one of the colours, in %" />
+                <CheckBox Classes="compact" Content="Land Only" Margin="6,0,0,0" IsChecked="{Binding GlowLandOnly}" ToolTip.Tip="No glow over the sea (#34587C)" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
           <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
               <Button Classes="flat" ToolTip.Tip="Add New Layer (Ctrl+Shift+N): an empty layer above the selected one" Command="{Binding NewLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewLayer}" /></Button>
               <Button Classes="flat" ToolTip.Tip="New Era: a new era folder with one empty layer" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Clone Era (Ctrl+Shift+Y): copy the whole era, all layers and pixels, as a new era to edit" Command="{Binding CloneEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CloneEra}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Add a Border Glow layer (the live glow effect comes later)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Add Border Glow: a live soft glow around the black and red borders (settings appear under the layer list)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
               <ToggleButton Classes="flat" IsChecked="{Binding IsPinAligning, Mode=OneWay}" Command="{Binding PinAlignCommand}"
                             ToolTip.Tip="Pin Alignment (Ctrl+Shift+A): line up the selected reference picture with the map by clicking matching places. Click again or Enter to apply"><Path Classes="icon" Data="{x:Static m:Icons.Pin}" /></ToggleButton>
               <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>

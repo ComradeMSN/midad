@@ -51,6 +51,7 @@ public partial class MainWindowViewModel
 
     partial void OnSelectedLayerChanged(LayerNode? value)
     {
+        SyncGlowPanel();
         if (value == null) return;
         if (value.Pixels is { } px && px != Document.Layer)
         {
@@ -69,6 +70,7 @@ public partial class MainWindowViewModel
     {
         HookGroups();
         HookLayerUndo();
+        HookGlow();
         WatchDirty();
         IgnoreLayerChangesThisTick();
         foreach (var e in value.Eras) e.IsExpanded = false; // per the user: eras start folded
@@ -174,9 +176,9 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void AddGlowFx()
     {
-        var fx = new LayerNode("Border Glow", LayerRole.Glow, Colors.Transparent) { Pixels = Document.NewBuffer() };
+        var fx = new LayerNode("Border Glow", LayerRole.Glow, Colors.Transparent) { Pixels = Document.NewBuffer(), Glow = new GlowSettings() };
         AddNode(GlobalLayers, 0, fx, "Add Glow Layer");
-        StatusMessage = "Added a Border Glow layer (the live glow effect arrives later in Phase 2)";
+        StatusMessage = "Added a live Border Glow: it follows the black and red borders. Its settings are under the layer list";
     }
 
     [RelayCommand]

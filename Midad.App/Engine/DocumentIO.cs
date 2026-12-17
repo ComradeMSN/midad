@@ -268,6 +268,7 @@ public static class DocumentIO
         public int Group { get; set; }
         public string? Folder { get; set; }
         public List<ManifestNode>? Children { get; set; }
+        public GlowSettings? Glow { get; set; }
     }
 
     private sealed record ManifestV1Layer(string Name, string Folder);
@@ -300,6 +301,7 @@ public static class DocumentIO
             {
                 Name = n.Name, Role = n.Role.ToString(), Visible = n.IsVisible, Locked = n.IsLocked, Opacity = n.Opacity,
                 Blend = n.BlendMode, Expanded = n.IsExpanded, ActiveEra = n.IsActiveEra, Group = n.Group,
+                Glow = n.Role == LayerRole.Glow ? n.Glow : null,
             };
             if (n.Pixels != null)
             {
@@ -393,6 +395,7 @@ public static class DocumentIO
                 var node = new LayerNode(n.Name, role, role == LayerRole.EraFolder ? CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194")) : Avalonia.Media.Colors.Transparent, parent)
                 {
                     IsVisible = n.Visible, IsLocked = n.Locked, Opacity = n.Opacity, BlendMode = n.Blend, IsExpanded = n.Expanded, IsActiveEra = n.ActiveEra, Group = n.Group,
+                    Glow = n.Glow,
                 };
                 if (n.Folder != null)
                 {

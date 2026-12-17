@@ -32,12 +32,16 @@ public partial class LayerNode : ObservableObject
 
     public LayerNode? Parent { get; set; }
 
+    /// <summary>Live Border Glow settings (Glow layers only; created when needed).</summary>
+    public GlowSettings? Glow { get; set; }
+
     /// <summary>Scratch value for importers (not saved, not shown).</summary>
     public object? Tag { get; set; }
     public ObservableCollection<LayerNode> Children { get; } = new();
 
     [ObservableProperty] private string _name;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(IsFolder), nameof(IsContainer), nameof(RoleSuffix), nameof(IconTip))] private LayerRole _role;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(IsFolder), nameof(IsContainer), nameof(RoleSuffix), nameof(IconTip), nameof(IsGlow))] private LayerRole _role;
+    public bool IsGlow => Role == LayerRole.Glow;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip), nameof(EyeOpacity))] private bool _isVisible = true;
 
     partial void OnIsVisibleChanged(bool value) { OnPropertyChanged(nameof(ListedInPanel)); NotifyChildrenEyes(); }
