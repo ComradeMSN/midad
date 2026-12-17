@@ -93,6 +93,8 @@ public partial class MainWindowViewModel
     /// </summary>
     public void EnterPressed()
     {
+        if (_pin != null) { ApplyPinAlign(); return; }
+        if (_move != null) { FinishMove(); StatusMessage = "Done"; return; }
         if (_live != null) { CommitLive(); StatusMessage = "Done"; return; }
         if (_lasso != null || _line != null) { CommitPending(); return; }
         if (SelectedTool.Kind != ToolKind.Lasso) return;

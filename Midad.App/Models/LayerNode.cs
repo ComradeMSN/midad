@@ -6,7 +6,7 @@ using Midad.Engine;
 
 namespace Midad.Models;
 
-public enum LayerRole { EraFolder, EraMap, Occupation, Flags, Labels, Reference, Cities, Glow, Topography, Base }
+public enum LayerRole { EraFolder, EraMap, Occupation, Flags, Labels, Reference, Cities, Glow, Topography, Base, Folder }
 
 public partial class LayerNode : ObservableObject
 {
@@ -37,7 +37,7 @@ public partial class LayerNode : ObservableObject
     public ObservableCollection<LayerNode> Children { get; } = new();
 
     [ObservableProperty] private string _name;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(RoleSuffix))] private LayerRole _role;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(IsFolder), nameof(IsContainer), nameof(RoleSuffix), nameof(IconTip))] private LayerRole _role;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip), nameof(EyeOpacity))] private bool _isVisible = true;
 
     partial void OnIsVisibleChanged(bool value) { OnPropertyChanged(nameof(ListedInPanel)); NotifyChildrenEyes(); }
@@ -84,7 +84,15 @@ public partial class LayerNode : ObservableObject
     public bool HasGroup => Group != 0;
     private static readonly string[] GroupColors = ["#E0A030", "#4FB0E0", "#D05AA0", "#60C060", "#B080F0", "#E06050"];
     public IBrush GroupBrush => new SolidColorBrush(Color.Parse(Group == 0 ? "#3D3D3D" : GroupColors[(Group - 1) % GroupColors.Length]));
-    public string IconTip => IsEra ? (IsExpanded ? "Click to fold this era" : "Click to open this era") : "Layer";
+    public string IconTip => IsContainer
+        ? (IsExpanded ? $"Click to fold this {(IsEra ? "era" : "folder")}" : $"Click to open this {(IsEra ? "era" : "folder")}")
+        : $"{RoleName} layer: double-click to change its type";
+    public string RoleName => Role switch
+    {
+        LayerRole.EraMap => "Map",
+        LayerRole.Topography => "Topography",
+        _ => Role.ToString()
+    };
     /// <summary>Per the user: the eye itself takes the group colour (no extra dot).</summary>
     public IBrush EyeBrush => Group == 0 ? new SolidColorBrush(Color.Parse("#D0D0D0")) : GroupBrush;
     /// <summary>The active-era bar on the left takes the group colour too.</summary>
@@ -96,6 +104,9 @@ public partial class LayerNode : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ThumbBrush))] private Color _thumbColor;
 
     public bool IsEra => Role == LayerRole.EraFolder;
+    /// <summary>A plain folder made with "Group into Folder" (inside an era or the Global Stack).</summary>
+    public bool IsFolder => Role == LayerRole.Folder;
+    public bool IsContainer => IsEra || IsFolder;
     public IBrush ThumbBrush => new SolidColorBrush(ThumbColor);
     public Geometry EyeIcon => IsVisible ? Icons.Eye : Icons.EyeOff;
     public Geometry LockIcon => IsLocked ? Icons.Lock : Icons.Unlock;
@@ -122,7 +133,7 @@ public partial class LayerNode : ObservableObject
 
     public Geometry Icon => Role switch
     {
-        LayerRole.EraFolder => Icons.Folder,
+        LayerRole.EraFolder or LayerRole.Folder => Icons.Folder,
         LayerRole.Flags => Icons.Flag,
         LayerRole.Labels => Icons.Text,
         LayerRole.Reference => Icons.Reference,

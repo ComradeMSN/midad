@@ -22,5 +22,11 @@
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\midad.ico" />
+    <Compile Remove="..\Midad.Thumbs\**" />
   </ItemGroup>
+  <!-- The Explorer thumbnail handler for .midad files is built next to Midad.exe, in thumbs\. -->
+  <Target Name="BuildThumbs" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <MSBuild Projects="..\Midad.Thumbs\Midad.Thumbs.csproj" Targets="Restore" Properties="Configuration=$(Configuration);MidadRestore=1" />
+    <MSBuild Projects="..\Midad.Thumbs\Midad.Thumbs.csproj" Targets="Build" Properties="Configuration=$(Configuration);OutDir=$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(OutDir)))thumbs\" />
+  </Target>
 </Project>

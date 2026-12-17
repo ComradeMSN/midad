@@ -23,6 +23,18 @@ public sealed class ToolOverlay
 
     /// <summary>Lasso outline in progress (map coordinates), drawn as marching ants.</summary>
     public SKPath? Lasso { get; init; }
+
+    /// <summary>Move tool box: 4 corners and 8 square handles (map coordinates).</summary>
+    public SKPoint[]? Frame { get; init; }
+    public SKPoint[] FrameHandles { get; init; } = [];
+
+    /// <summary>A picture drawn over the map (live scale / rotate, Pin Alignment), through PreviewMatrix (image pixels to map).</summary>
+    public SKImage? Preview { get; init; }
+    public SKMatrix PreviewMatrix { get; init; } = SKMatrix.Identity;
+    public float PreviewOpacity { get; init; } = 1;
+
+    /// <summary>Pin Alignment pairs: a point on the reference and where it belongs on the map (To null while waiting).</summary>
+    public IReadOnlyList<(SKPoint From, SKPoint? To)> Pins { get; init; } = [];
 }
 
 /// <summary>
@@ -55,6 +67,12 @@ public interface ICanvasToolHost
     void AdjustMainSetting(int direction);
     /// <summary>Ctrl+Alt+Wheel: the tool's second setting (Wand: tolerance, Bucket: Gap Jump, Brush: opacity, ...).</summary>
     void AdjustSecondSetting(int direction);
+
+    /// <summary>Keys held while the pointer moves (Shift: keep the shape, snap the angle).</summary>
+    KeyModifiers Modifiers { get; set; }
+
+    /// <summary>A cursor name for the spot under the mouse ("move", "rotate", "nwse", "nesw", "ns", "we"), or null for the tool's own.</summary>
+    string? HoverCursor(double x, double y);
 
     void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers);
     void PointerDrag(double x, double y);

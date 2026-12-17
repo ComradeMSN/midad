@@ -259,7 +259,14 @@ public class MapCanvasControl : Control
         else if (_drawing && ToolHost is { } host)
         {
             var d = ToDoc(pos);
+            host.Modifiers = e.KeyModifiers;
             host.PointerDrag(d.X, d.Y);
+        }
+        else if (ToolHost is { } h2)
+        {
+            var d = ToDoc(pos);
+            var name = h2.HoverCursor(d.X, d.Y);
+            if (name != _hoverCursor) { _hoverCursor = name; UpdateCursor(); }
         }
         ReportCursor(pos);
     }
@@ -313,9 +320,42 @@ public class MapCanvasControl : Control
         if (ToolHost?.Outline != null) InvalidateVisual();
     }
 
+    private string? _hoverCursor;
+    private static Cursor? _rotateCursor;
+
+    /// <summary>A curved double arrow (Paint.NET's rotate cursor).</summary>
+    private Cursor RotateCursor()
+    {
+        if (_rotateCursor != null) return _rotateCursor;
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var px = (int)Math.Ceiling(24 * scale);
+        var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(px, px), new Vector(96, 96));
+        using (var ctx = bmp.CreateDrawingContext())
+        using (ctx.PushTransform(Matrix.CreateScale(scale, scale)))
+        {
+            var g = Geometry.Parse("M5,15 A8,8 0 0 1 17,5 M14,3 L17,5 L15,8 M19,9 A8,8 0 0 1 7,19 M10,21 L7,19 L9,16");
+            ctx.DrawGeometry(null, new Pen(Brushes.White, 3.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), g);
+            ctx.DrawGeometry(null, new Pen(Brushes.Black, 1.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), g);
+        }
+        var hs = (int)(12 * scale);
+        return _rotateCursor = new Cursor(bmp, new PixelPoint(hs, hs));
+    }
+
     private void UpdateCursor()
     {
         if (_panning || _spaceHeld) Cursor = new Cursor(StandardCursorType.SizeAll);
+        else if (_hoverCursor != null)
+            Cursor = _hoverCursor switch
+            {
+                "move" => new Cursor(StandardCursorType.SizeAll),
+                "rotate" => RotateCursor(),
+                "nwse" => new Cursor(StandardCursorType.TopLeftCorner),
+                "nesw" => new Cursor(StandardCursorType.TopRightCorner),
+                "ns" => new Cursor(StandardCursorType.SizeNorthSouth),
+                "we" => new Cursor(StandardCursorType.SizeWestEast),
+                "pin" => new Cursor(StandardCursorType.Cross),
+                _ => new Cursor(StandardCursorType.Cross),
+            };
         else if (ToolHost is not { } host) Cursor = new Cursor(StandardCursorType.Cross);
         else
         {
@@ -485,6 +525,56 @@ public class MapCanvasControl : Control
         private void DrawToolOverlay(SKCanvas canvas)
         {
             if (overlay == null) return;
+            if (overlay.Preview != null)
+            {
+                canvas.Save();
+                canvas.Concat(ToScreen);
+                canvas.Concat(overlay.PreviewMatrix);
+                using var pp = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Clamp(overlay.PreviewOpacity * 255, 0, 255)) };
+                canvas.DrawImage(overlay.Preview, 0, 0, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), pp);
+                canvas.Restore();
+            }
+            if (overlay.Frame is { Length: 4 } frame)
+            {
+                var f = frame.Select(q => ToScreen.MapPoint(q)).ToArray();
+                using var dark = new SKPaint { Color = new SKColor(0, 0, 0, 160), Style = SKPaintStyle.Stroke, StrokeWidth = 3, IsAntialias = true };
+                using var light = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true };
+                using var box = new SKPath();
+                box.AddPoly(f, true);
+                canvas.DrawPath(box, dark);
+                canvas.DrawPath(box, light);
+                using var hf = new SKPaint { Color = SKColors.White, IsAntialias = true };
+                using var hr = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 1.2f, IsAntialias = true };
+                foreach (var hp in overlay.FrameHandles.Select(q => ToScreen.MapPoint(q)))
+                {
+                    var rr = SKRect.Create(hp.X - 4.5f, hp.Y - 4.5f, 9, 9);
+                    canvas.DrawRect(rr, hf);
+                    canvas.DrawRect(rr, hr);
+                }
+            }
+            if (overlay.Pins.Count > 0)
+            {
+                using var ln = new SKPaint { Color = new SKColor(255, 210, 60), Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, IsAntialias = true };
+                using var from = new SKPaint { Color = new SKColor(230, 70, 60), IsAntialias = true };
+                using var to = new SKPaint { Color = new SKColor(70, 200, 110), IsAntialias = true };
+                using var ring = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, IsAntialias = true };
+                using var txt = new SKPaint { Color = SKColors.White, IsAntialias = true };
+                using var font = new SKFont(SKTypeface.Default, 11);
+                var k = 1;
+                foreach (var (a, b) in overlay.Pins)
+                {
+                    var pa = ToScreen.MapPoint(a);
+                    if (b is { } bb)
+                    {
+                        var pb = ToScreen.MapPoint(bb);
+                        canvas.DrawLine(pa, pb, ln);
+                        canvas.DrawCircle(pb, 6, to); canvas.DrawCircle(pb, 6, ring);
+                    }
+                    canvas.DrawCircle(pa, 6, from); canvas.DrawCircle(pa, 6, ring);
+                    canvas.DrawText(k.ToString(), pa.X + 8, pa.Y - 6, font, txt);
+                    k++;
+                }
+            }
             if (overlay.Stroke != null)
             {
                 canvas.Save();

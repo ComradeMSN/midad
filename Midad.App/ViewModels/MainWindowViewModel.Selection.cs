@@ -307,6 +307,7 @@ public partial class MainWindowViewModel
     /// <summary>Escape: drop the lasso being drawn, or remove the line just drawn.</summary>
     public void CancelPending()
     {
+        if (_pin != null) { CancelPinAlign(); return; }
         if (_pickForLock)
         {
             _pickForLock = false;
@@ -333,6 +334,7 @@ public partial class MainWindowViewModel
     /// <summary>Before undo / redo: the line handles go away (the line itself is a normal undo step).</summary>
     private void DropPending()
     {
+        if (_pin != null) CancelPinAlign();
         FinishMove();
         CommitLive();
         if (_line != null) DropLineHandles();
@@ -349,6 +351,7 @@ public partial class MainWindowViewModel
     /// <summary>Called when the tool changes.</summary>
     private void OnToolSwitchedAway()
     {
+        FinishMove();
         CommitLive();
         if (_line != null) DropLineHandles();
         if (_lasso != null) { _lasso = null; Overlay = null; CanvasInvalidated?.Invoke(); }

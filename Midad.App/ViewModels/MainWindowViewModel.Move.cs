@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Midad.Engine;
@@ -27,16 +28,76 @@ public partial class MainWindowViewModel
         public SelectionMask? FloatMask { get; init; }   // the outline at offset 0
         public SelectionMask? SelBefore { get; init; }
         public string Name { get; init; } = "Move Selected Pixels";
-        public int DX, DY;
+        public SKRect Rect { get; init; }               // the floating pixels' box before any change
+        public bool ClearAll { get; init; }             // whole layer lifted (no selection)
+        // Current placement: centre, scale and angle (Paint.NET-style handles).
+        public SKPoint Centre;
+        public float Sx = 1, Sy = 1, Angle;
+        public int DX => (int)Math.Round(Centre.X - Rect.MidX);
+        public int DY => (int)Math.Round(Centre.Y - Rect.MidY);
+        public bool Plain => Sx == 1 && Sy == 1 && Angle == 0;
+        public SKMatrix Matrix =>
+            SKMatrix.CreateTranslation(-Rect.MidX, -Rect.MidY)
+                .PostConcat(SKMatrix.CreateScale(Sx, Sy))
+                .PostConcat(SKMatrix.CreateRotationDegrees(Angle))
+                .PostConcat(SKMatrix.CreateTranslation(Centre.X, Centre.Y));
         public IUndoCommand? Cmd;
+        public SKImage? Preview;                        // small picture of the floating pixels for live scale / rotate
     }
 
+    private enum DragKind { None, Move, Scale, Rotate }
+
     private MoveState? _move;
-    private bool _moveDragging, _outlineDragging;
+    private DragKind _moveDrag;
+    private bool _outlineDragging;
     private double _moveStartX, _moveStartY;
-    private int _dragBaseDX, _dragBaseDY;
+    private SKPoint _startCentre, _anchor;
+    private float _startSx, _startSy, _startAngle;
+    private int _handle = -1;
     private SelectionMask? _outlineStart;
     private DateTime _lastOutlineUpdate;
+
+    /// <summary>Keys held while dragging (Shift keeps the ratio / snaps the angle).</summary>
+    public KeyModifiers Modifiers { get; set; }
+
+    // Handle order: 0 top-left, 1 top, 2 top-right, 3 right, 4 bottom-right, 5 bottom, 6 bottom-left, 7 left.
+    private static readonly (int hx, int hy)[] HandleDirs = [(-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)];
+
+    private SKPoint[] HandlePoints(MoveState m)
+    {
+        var r = m.Rect; var mx = m.Matrix;
+        return HandleDirs.Select(d => mx.MapPoint(r.MidX + d.hx * r.Width / 2, r.MidY + d.hy * r.Height / 2)).ToArray();
+    }
+
+    /// <summary>What a press at (x, y) would do: a handle index, inside (move) or outside (rotate).</summary>
+    private (DragKind Kind, int Handle) HitMove(MoveState m, double x, double y)
+    {
+        var tol = 7 / Math.Max(ViewScale, 0.0001);
+        var pts = HandlePoints(m);
+        for (var i = 0; i < pts.Length; i++)
+            if (Math.Abs(pts[i].X - x) <= tol && Math.Abs(pts[i].Y - y) <= tol) return (DragKind.Scale, i);
+        if (m.Matrix.TryInvert(out var inv))
+        {
+            var q = inv.MapPoint((float)x, (float)y);
+            var r = m.Rect;
+            var pad = (float)(4 / Math.Max(ViewScale, 0.0001)) / Math.Max(Math.Min(Math.Abs(m.Sx), Math.Abs(m.Sy)), 0.01f);
+            if (q.X >= r.Left - pad && q.X <= r.Right + pad && q.Y >= r.Top - pad && q.Y <= r.Bottom + pad) return (DragKind.Move, -1);
+        }
+        return (DragKind.Rotate, -1);
+    }
+
+    /// <summary>Cursor for the Move tool over the map: move inside, resize on handles, rotate outside.</summary>
+    public string? HoverCursor(double x, double y)
+    {
+        if (_pin != null) return "pin";
+        if (SelectedTool.Kind != ToolKind.Move || MoveModeIndex != 0 || _move == null) return null;
+        var (kind, h) = HitMove(_move, x, y);
+        if (kind == DragKind.Move) return "move";
+        if (kind == DragKind.Rotate) return "rotate";
+        // the handle's direction on screen, after rotation
+        var a = (Math.Atan2(HandleDirs[h].hy, HandleDirs[h].hx) * 180 / Math.PI + _move.Angle + 360) % 180;
+        return a < 22.5 || a >= 157.5 ? "we" : a < 67.5 ? "nwse" : a < 112.5 ? "ns" : "nesw";
+    }
 
     /// <summary>Ctrl+M: Move tool, moving only the selection outline (M = the pixels).</summary>
     public void MoveOutlineTool()
@@ -47,10 +108,36 @@ public partial class MainWindowViewModel
         OnMoveModeIndexChanged(1);
     }
 
-    /// <summary>M: Move tool, moving the selected pixels; M again switches to the outline.</summary>
-    partial void OnMoveModeIndexChanged(int value) =>
-        StatusMessage = value == 0 ? "Move Selected Pixels: drag to move them (M again: move the selection outline only)"
+    partial void OnMoveModeIndexChanged(int value)
+    {
+        StatusMessage = value == 0 ? "Move Selected Pixels: drag to move, drag the handles to resize (Shift keeps the shape), drag outside to rotate. M again: outline only"
                                    : "Move Selection: drag to move only the outline (M again: move the pixels)";
+        UpdateMoveOverlay();
+    }
+
+    /// <summary>Lifts the selected pixels (the whole layer when nothing is selected) so they float.</summary>
+    private bool LiftForMove()
+    {
+        if (_move != null && _move.Layer == Document.Layer) return true;
+        FinishMove();
+        CommitLive();
+        var layer = Document.Layer;
+        var mask = _selection;
+        var lifted = MoveOps.Lift(layer, mask);
+        var bounds = MoveOps.Bounds(lifted);
+        if (bounds.IsEmpty) { StatusMessage = "There are no pixels there to move"; return false; }
+        var session = new TileEditSession(layer);
+        _move = new MoveState
+        {
+            Layer = layer, Float = lifted, Session = session, LiftMask = mask, FloatMask = mask, SelBefore = _selection,
+            Rect = new SKRect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), ClearAll = mask == null,
+            Centre = new SKPoint(bounds.MidX, bounds.MidY),
+        };
+        _move.Centre = new SKPoint(_move.Rect.MidX, _move.Rect.MidY);
+        ClearLifted(_move);
+        MoveOps.Stamp(layer, lifted, 0, 0, session);
+        return true;
+    }
 
     private void MoveDown(double x, double y)
     {
@@ -63,42 +150,83 @@ public partial class MainWindowViewModel
             return;
         }
         if (LayerLocked()) return;
-        if (_move == null || _move.Layer != Document.Layer)
-        {
-            CommitLive();
-            var layer = Document.Layer;
-            var mask = _selection;
-            var session = new TileEditSession(layer);
-            var lifted = MoveOps.Lift(layer, mask);
-            if (lifted.TileCount == 0) { StatusMessage = "There are no pixels there to move"; return; }
-            if (mask != null) PaintEngine.FillMask(layer, mask, SKColors.Transparent, 1, erase: true, session);
-            else foreach (var k in layer.Keys()) { session.Touch(k.tx, k.ty); layer.RestoreTile(k.tx, k.ty, null); }
-            _move = new MoveState { Layer = layer, Float = lifted, Session = session, LiftMask = mask, FloatMask = mask, SelBefore = _selection };
-        }
-        _moveDragging = true;
+        var fresh = _move == null || _move.Layer != Document.Layer;
+        if (!LiftForMove()) return;
+        var m = _move!;
+        (_moveDrag, _handle) = fresh ? (DragKind.Move, -1) : HitMove(m, x, y);
         _moveStartX = x; _moveStartY = y;
-        _dragBaseDX = _move.DX; _dragBaseDY = _move.DY;
+        _startCentre = m.Centre; _startSx = m.Sx; _startSy = m.Sy; _startAngle = m.Angle;
+        if (_moveDrag == DragKind.Scale)
+        {
+            var opposite = (_handle + 4) % 8;
+            _anchor = HandlePoints(m)[opposite];
+        }
+        if (_moveDrag != DragKind.Move || !m.Plain) BeginPreview(m);
+        UpdateMoveOverlay();
+        if (fresh) StatusMessage = "Drag to move, drag the handles to resize (Shift keeps the shape), drag outside the box to rotate. Enter when done";
     }
 
     private void MoveDrag(double x, double y)
     {
-        int dx = (int)Math.Round(x - _moveStartX), dy = (int)Math.Round(y - _moveStartY);
         if (_outlineDragging && _outlineStart != null)
         {
             if ((DateTime.UtcNow - _lastOutlineUpdate).TotalMilliseconds < 60) return;
             _lastOutlineUpdate = DateTime.UtcNow;
-            ApplySelection(_outlineStart.Translate(dx, dy));
+            int odx = (int)Math.Round(x - _moveStartX), ody = (int)Math.Round(y - _moveStartY);
+            ApplySelection(_outlineStart.Translate(odx, ody));
             return;
         }
-        if (!_moveDragging || _move == null) return;
-        ApplyMove(_dragBaseDX + dx, _dragBaseDY + dy, outline: (DateTime.UtcNow - _lastOutlineUpdate).TotalMilliseconds > 80);
+        if (_moveDrag == DragKind.None || _move is not { } m) return;
+        var shift = Modifiers.HasFlag(KeyModifiers.Shift);
+        switch (_moveDrag)
+        {
+            case DragKind.Move:
+                m.Centre = new SKPoint(_startCentre.X + (float)Math.Round(x - _moveStartX), _startCentre.Y + (float)Math.Round(y - _moveStartY));
+                if (m.Plain && m.Preview == null) { ApplyPlain(m, outline: (DateTime.UtcNow - _lastOutlineUpdate).TotalMilliseconds > 80); return; }
+                break;
+            case DragKind.Scale:
+            {
+                var (hx, hy) = HandleDirs[_handle];
+                var rad = m.Angle * MathF.PI / 180;
+                float cos = MathF.Cos(rad), sin = MathF.Sin(rad);
+                // the pointer relative to the fixed opposite handle, in the box's own (unturned) axes
+                float vx = (float)x - _anchor.X, vy = (float)y - _anchor.Y;
+                float lx = vx * cos + vy * sin, ly = -vx * sin + vy * cos;
+                var w0 = m.Rect.Width * _startSx; var h0 = m.Rect.Height * _startSy;
+                var w = hx != 0 ? Math.Max(1, lx * hx) : w0;
+                var h = hy != 0 ? Math.Max(1, ly * hy) : h0;
+                if (shift)
+                {
+                    // Shift keeps the shape (per the user)
+                    var k = hx != 0 && hy != 0 ? Math.Max(w / w0, h / h0) : hx != 0 ? w / w0 : h / h0;
+                    w = w0 * k; h = h0 * k;
+                }
+                m.Sx = w / m.Rect.Width; m.Sy = h / m.Rect.Height;
+                // the centre sits half the new size away from the anchor, towards the dragged handle
+                float cx = hx * w / 2, cy = hy * h / 2;
+                m.Centre = new SKPoint(_anchor.X + cx * cos - cy * sin, _anchor.Y + cx * sin + cy * cos);
+                break;
+            }
+            case DragKind.Rotate:
+            {
+                var a0 = Math.Atan2(_moveStartY - _startCentre.Y, _moveStartX - _startCentre.X);
+                var a1 = Math.Atan2(y - _startCentre.Y, x - _startCentre.X);
+                var a = _startAngle + (float)((a1 - a0) * 180 / Math.PI);
+                if (shift) a = MathF.Round(a / 15) * 15; // Shift snaps to 15 degrees
+                m.Angle = ((a % 360) + 360) % 360;
+                break;
+            }
+        }
+        UpdateMoveOverlay();
+        CanvasInvalidated?.Invoke();
+        StatusMessage = $"{m.Rect.Width * m.Sx:0} x {m.Rect.Height * m.Sy:0} px, {m.Angle:0.#}°, moved {m.DX}, {m.DY}";
     }
 
     private void MoveUp(double x, double y)
     {
-        int dx = (int)Math.Round(x - _moveStartX), dy = (int)Math.Round(y - _moveStartY);
         if (_outlineDragging)
         {
+            int dx = (int)Math.Round(x - _moveStartX), dy = (int)Math.Round(y - _moveStartY);
             _outlineDragging = false;
             var start = _outlineStart!;
             _outlineStart = null;
@@ -106,47 +234,103 @@ public partial class MainWindowViewModel
             if (dx != 0 || dy != 0) SetSelection(start.Translate(dx, dy), $"Moved the selection by {dx}, {dy}", "Move Selection");
             return;
         }
-        if (!_moveDragging || _move == null) return;
-        _moveDragging = false;
-        ApplyMove(_dragBaseDX + dx, _dragBaseDY + dy, outline: true);
-        var m = _move;
+        if (_moveDrag == DragKind.None || _move is not { } m) return;
+        _moveDrag = DragKind.None;
+        var changed = m.Centre != _startCentre || m.Sx != _startSx || m.Sy != _startSy || m.Angle != _startAngle;
+        if (m.Plain) ApplyPlain(m, outline: true);
+        else if (changed || m.Preview != null) ApplyTransformed(m);
+        EndPreview(m);
+        UpdateMoveOverlay();
+        if (!changed && m.Cmd == null) { CanvasInvalidated?.Invoke(); return; } // a click only shows the handles
         var pixels = m.Session.Commit(m.Name);
-        var selAfter = _selection;
         var parts = new List<IUndoCommand>();
         if (pixels != null) parts.Add(pixels);
-        if (selAfter != m.SelBefore) parts.Add(new SelectionCommand(m.Name, m.SelBefore, selAfter, ApplySelection));
+        if (_selection != m.SelBefore) parts.Add(new SelectionCommand(m.Name, m.SelBefore, _selection, ApplySelection));
         if (parts.Count == 0) return;
         var cmd = new CompositeCommand(m.Name, parts);
         if (m.Cmd != null && Document.History.Last == m.Cmd) Document.History.ReplaceLast(m.Cmd, cmd);
         else Document.History.Push(cmd);
         m.Cmd = cmd;
-        AfterEdit($"{m.Name}: moved by {m.DX}, {m.DY}. Drag again to keep moving, Enter or another tool to finish");
+        AfterEdit($"{m.Name}: {m.Rect.Width * m.Sx:0} x {m.Rect.Height * m.Sy:0} px, {m.Angle:0.#}°, moved {m.DX}, {m.DY}. Enter when done");
     }
 
-    /// <summary>Puts the layer back as it was after lifting, then draws the floating pixels at (dx, dy).</summary>
-    private void ApplyMove(int dx, int dy, bool outline)
+    /// <summary>The layer as it was before the move, with the lifted pixels taken out.</summary>
+    private void ClearLifted(MoveState m)
     {
-        var m = _move!;
-        m.DX = dx; m.DY = dy;
         foreach (var (tx, ty) in m.Session.Touched.ToList()) m.Layer.RestoreTile(tx, ty, m.Session.Before(tx, ty));
         if (m.LiftMask != null) PaintEngine.FillMask(m.Layer, m.LiftMask, SKColors.Transparent, 1, erase: true, m.Session);
-        else if (m.Name != "Paste")
-            foreach (var (tx, ty) in m.Session.Touched.ToList()) m.Layer.RestoreTile(tx, ty, null);
-        MoveOps.Stamp(m.Layer, m.Float, dx, dy, m.Session);
+        else if (m.ClearAll)
+            foreach (var (tx, ty) in m.Layer.Keys()) { m.Session.Touch(tx, ty); m.Layer.RestoreTile(tx, ty, null); }
+    }
+
+    /// <summary>Only moved (no scale or turn): the pixels are copied tile by tile, fast enough to follow the mouse.</summary>
+    private void ApplyPlain(MoveState m, bool outline)
+    {
+        ClearLifted(m);
+        MoveOps.Stamp(m.Layer, m.Float, m.DX, m.DY, m.Session);
         if (outline && m.FloatMask != null)
         {
             _lastOutlineUpdate = DateTime.UtcNow;
-            ApplySelection(m.FloatMask.Translate(dx, dy));
+            ApplySelection(m.FloatMask.Translate(m.DX, m.DY));
         }
+        UpdateMoveOverlay();
+        CanvasInvalidated?.Invoke();
+    }
+
+    /// <summary>Resized or turned: drawn into the layer once, when the mouse is released.</summary>
+    private void ApplyTransformed(MoveState m)
+    {
+        ClearLifted(m);
+        var moved = MoveOps.Transform(m.Float, m.Matrix, SamplingIndex == 0 ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKFilterMode.Linear));
+        MoveOps.Stamp(m.Layer, moved, 0, 0, m.Session);
+        if (m.FloatMask != null) ApplySelection(SelectionMask.FromAlpha(moved));
+        CanvasInvalidated?.Invoke();
+    }
+
+    private void BeginPreview(MoveState m)
+    {
+        m.Preview ??= MoveOps.PreviewImage(m.Float, m.Rect, 2048);
+        ClearLifted(m); // the real pixels come back on release
+        if (m.FloatMask != null) ApplySelection(null);
+        CanvasInvalidated?.Invoke();
+    }
+
+    private void EndPreview(MoveState m)
+    {
+        m.Preview?.Dispose();
+        m.Preview = null;
+    }
+
+    private void UpdateMoveOverlay()
+    {
+        if (_move is not { } m || SelectedTool.Kind != ToolKind.Move || MoveModeIndex != 0)
+        {
+            if (Overlay?.Frame != null) { Overlay = null; CanvasInvalidated?.Invoke(); }
+            return;
+        }
+        var r = m.Rect; var mx = m.Matrix;
+        SKPoint[] corners = [mx.MapPoint(r.Left, r.Top), mx.MapPoint(r.Right, r.Top), mx.MapPoint(r.Right, r.Bottom), mx.MapPoint(r.Left, r.Bottom)];
+        var opacity = SelectedLayer is { } n ? n.Opacity / 100.0 : 1;
+        Overlay = new ToolOverlay
+        {
+            Frame = corners,
+            FrameHandles = HandlePoints(m),
+            Preview = m.Preview,
+            PreviewMatrix = m.Preview == null ? SKMatrix.Identity
+                : SKMatrix.CreateScale(r.Width / m.Preview.Width, r.Height / m.Preview.Height).PostConcat(SKMatrix.CreateTranslation(r.Left, r.Top)).PostConcat(mx),
+            PreviewOpacity = (float)opacity,
+        };
         CanvasInvalidated?.Invoke();
     }
 
     /// <summary>Ends the floating move (pixels stay where they are).</summary>
     private void FinishMove()
     {
+        if (_move != null) EndPreview(_move);
         _move = null;
-        _moveDragging = false;
+        _moveDrag = DragKind.None;
         _outlineDragging = false;
+        if (Overlay?.Frame != null) { Overlay = null; CanvasInvalidated?.Invoke(); }
     }
 
     // ---------------- Copy / Cut / Paste ----------------
@@ -176,6 +360,8 @@ public partial class MainWindowViewModel
         StatusMessage = $"{(cut ? "Cut" : "Copied")} {bounds.Width} x {bounds.Height} px";
         return MoveOps.EncodePng(lifted, bounds);
     }
+
+    public bool HasCopy => _copied != null;
 
     /// <summary>Is this clipboard image the one Midad copied (same size)? Then the exact pixels and position are used.</summary>
     public bool ClipboardIsOurs(int w, int h) => _copied != null && w == _copiedBounds.Width && h == _copiedBounds.Height;
@@ -208,19 +394,26 @@ public partial class MainWindowViewModel
         if (LayerLocked()) return;
         var layer = Document.Layer;
         var mask = SelectionMask.FromAlpha(src);
+        var b = MoveOps.Bounds(src);
+        if (b.IsEmpty) return;
         var session = new TileEditSession(layer);
-        _move = new MoveState { Layer = layer, Float = src, Session = session, LiftMask = null, FloatMask = mask, SelBefore = _selection, Name = name };
-        ApplyMove(0, 0, outline: true);
+        var m = new MoveState
+        {
+            Layer = layer, Float = src, Session = session, LiftMask = null, FloatMask = mask, SelBefore = _selection, Name = name,
+            Rect = new SKRect(b.Left, b.Top, b.Right, b.Bottom), Centre = new SKPoint(b.MidX, b.MidY),
+        };
+        _move = m;
+        ApplyPlain(m, outline: true);
         var pixels = session.Commit(name);
         var parts = new List<IUndoCommand>();
         if (pixels != null) parts.Add(pixels);
-        parts.Add(new SelectionCommand(name, _move.SelBefore, _selection, ApplySelection));
-        _move.Cmd = new CompositeCommand(name, parts);
-        Document.History.Push(_move.Cmd);
+        parts.Add(new SelectionCommand(name, m.SelBefore, _selection, ApplySelection));
+        m.Cmd = new CompositeCommand(name, parts);
+        Document.History.Push(m.Cmd);
         MoveModeIndex = 0;
-        var keep = _move;
         SelectedTool = Tools.First(t => t.Kind == ToolKind.Move);
-        _move = keep;
-        AfterEdit("Pasted: drag to place it, Enter to finish");
+        _move = m;
+        UpdateMoveOverlay();
+        AfterEdit("Pasted: drag to place it, drag the handles to resize (Shift keeps the shape), outside to rotate. Enter when done");
     }
 }

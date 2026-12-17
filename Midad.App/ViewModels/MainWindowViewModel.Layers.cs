@@ -47,6 +47,7 @@ public partial class MainWindowViewModel
     }
 
     private static LayerNode Root(LayerNode n) { while (n.Parent != null) n = n.Parent; return n; }
+    private static LayerNode? EraOf(LayerNode n) { for (LayerNode? p = n; p != null; p = p.Parent) if (p.IsEra) return p; return null; }
 
     partial void OnSelectedLayerChanged(LayerNode? value)
     {
@@ -56,7 +57,7 @@ public partial class MainWindowViewModel
             DropPending(); // a line / live fill stays on the layer it was made on
             Document.Layer = px;
         }
-        var era = value.IsEra ? value : value.Parent is { IsEra: true } p ? p : null;
+        var era = EraOf(value);
         if (era != null && era != ActiveEra) SetActiveEra(era);
         IsErasView = EraLayers.Contains(Root(value));
         StatusMessage = value.Pixels == null ? $"Era: {value.Name}" : $"Layer: {value.Name}{value.RoleSuffix}";
@@ -128,7 +129,13 @@ public partial class MainWindowViewModel
         LayerNode? parent;
         ObservableCollection<LayerNode> list;
         int index;
-        if (IsErasView)
+        if (SelectedLayer is { IsFolder: true } folder)
+        {
+            parent = folder;
+            list = folder.Children;
+            index = 0;
+        }
+        else if (IsErasView)
         {
             parent = SelectedLayer?.IsEra == true ? SelectedLayer : SelectedLayer?.Parent ?? ActiveEra;
             if (parent == null) { NewEra(); return; }
@@ -328,6 +335,7 @@ public partial class MainWindowViewModel
         if (target.IsEra && (place == DropPlace.Into || place == DropPlace.After))
             return (target.Children, 0, target); // a layer dropped on an era goes to the top of it
         if (target.IsEra) return null; // layers cannot sit between era folders
+        if (target.IsFolder && place == DropPlace.Into) return (target.Children, 0, target);
         var list = SiblingsOf(target);
         return (list, list.IndexOf(target) + (place == DropPlace.After ? 1 : 0), target.Parent);
     }
@@ -379,16 +387,124 @@ public partial class MainWindowViewModel
         StatusMessage = $"{n.Name} is now {(n.Role == LayerRole.Reference ? "a Reference (.ref)" : "an Era Map Layer")}";
     }
 
-    // ---------------- Layer type, list filter ----------------
+    // ---------------- Layer type, folders, list filter ----------------
 
-    /// <summary>Right-click "Layer Type" (per the user, e.g. Topography). One undo step.</summary>
+    /// <summary>Types that belong to the whole map, not to one year: they go to the Global Stack (per the user).</summary>
+    public static bool IsGlobalType(LayerRole r) => r is LayerRole.Topography or LayerRole.Base or LayerRole.Glow;
+
+    /// <summary>
+    /// Layer Type (right-click, or double-click the type icon). Topography also sets Multiply,
+    /// Reference 50%. Topography, Base and Glow leave the era for the Global Stack. One undo step.
+    /// </summary>
     public void SetLayerType(LayerNode n, LayerRole role)
     {
-        if (n.IsEra) { StatusMessage = "An era folder has no layer type; pick one of its layers"; return; }
-        n.Role = role;
-        if (role == LayerRole.Topography && n.BlendMode == "Normal") n.BlendMode = "Multiply";
-        if (role == LayerRole.Reference && n.Opacity == 100) n.Opacity = 50;
-        StatusMessage = $"{n.Name} is now a {role} layer";
+        if (n.IsContainer) { StatusMessage = "A folder has no layer type; pick one of its layers"; return; }
+        if (n.Role == role) return;
+        DropPending();
+        IgnoreLayerChangesThisTick();
+        var changes = new List<PropChange>();
+        void Change(string prop, object? v)
+        {
+            var old = Get(n, prop);
+            if (Equals(old, v)) return;
+            Set(n, prop, v);
+            changes.Add(new PropChange(n, prop, old, v));
+        }
+        Change(nameof(LayerNode.Role), role);
+        if (role == LayerRole.Topography && n.BlendMode == "Normal") Change(nameof(LayerNode.BlendMode), "Multiply");
+        if (role == LayerRole.Reference && n.Opacity == 100) Change(nameof(LayerNode.Opacity), 50.0);
+        var parts = new List<IUndoCommand> { new PropertyCommand("", changes) };
+        var moved = false;
+        if (IsGlobalType(role) && EraLayers.Contains(Root(n)))
+        {
+            var from = SiblingsOf(n);
+            var fromIndex = from.IndexOf(n);
+            var fromParent = n.Parent;
+            var toIndex = role == LayerRole.Base ? GlobalLayers.Count : 0;
+            void Go() { from.Remove(n); n.Parent = null; Insert(GlobalLayers, toIndex, n); }
+            void Back() { GlobalLayers.Remove(n); n.Parent = fromParent; Insert(from, fromIndex, n); }
+            Go();
+            parts.Add(new LayerCommand("", Back, Go));
+            moved = true;
+            // stay in the era (per the user: no clutter); select a layer that is still there
+            if (fromParent != null && fromParent.Children.FirstOrDefault(c => c.Pixels != null) is { } stay) SelectedLayer = stay;
+        }
+        Document.History.Push(new CompositeCommand($"Layer Type: {n.RoleName}", parts));
+        AfterEdit(moved ? $"{n.Name} is now a {n.RoleName} layer and moved to the Global Stack" : $"{n.Name} is now a {n.RoleName} layer");
+    }
+
+    private string NextFolderName()
+    {
+        var used = Document.AllNodes().Select(x => x.Name).ToHashSet();
+        for (var i = 1; ; i++) if (!used.Contains($"Folder {i}")) return $"Folder {i}";
+    }
+
+    /// <summary>Right-click "Group into Folder": the selected layers (Ctrl+click) go into a new folder. One undo step.</summary>
+    public void GroupIntoFolder(IReadOnlyList<LayerNode> picked)
+    {
+        var order = Document.AllNodes().ToList();
+        // eras cannot go into a folder; a node whose folder is also picked moves with it
+        var nodes = picked.Where(x => !x.IsEra && !picked.Any(o => o != x && IsInside(x, o))).Distinct().OrderBy(order.IndexOf).ToList();
+        if (nodes.Count == 0) { StatusMessage = "Pick layers (Ctrl+click) to put into a folder; eras cannot go into folders"; return; }
+        DropPending();
+        var anchor = nodes[0];
+        var list = SiblingsOf(anchor);
+        var parent = anchor.Parent;
+        var places = nodes.Select(x => (Node: x, List: SiblingsOf(x), Index: SiblingsOf(x).IndexOf(x), Parent: x.Parent)).ToList();
+        var folderIndex = list.IndexOf(anchor);
+        var folder = new LayerNode(NextFolderName(), LayerRole.Folder, Colors.Transparent, parent);
+        void Do()
+        {
+            foreach (var p in places) p.List.Remove(p.Node);
+            foreach (var x in nodes) { x.Parent = folder; folder.Children.Add(x); }
+            folder.IsExpanded = true;
+            Insert(list, folderIndex, folder);
+            SelectedLayer = folder;
+        }
+        void Undo()
+        {
+            list.Remove(folder);
+            folder.Children.Clear();
+            // back at their old indexes, lowest first, so each lands where it was
+            foreach (var p in places.OrderBy(p => p.Index)) { p.Node.Parent = p.Parent; Insert(p.List, p.Index, p.Node); }
+            SelectedLayer = anchor;
+        }
+        Do();
+        Document.History.Push(new LayerCommand("Group into Folder", Undo, Do));
+        AfterEdit($"Put {nodes.Count} layer{(nodes.Count == 1 ? "" : "s")} into \"{folder.Name}\"");
+    }
+
+    private static bool IsInside(LayerNode n, LayerNode folder)
+    {
+        for (var p = n.Parent; p != null; p = p.Parent) if (p == folder) return true;
+        return false;
+    }
+
+    /// <summary>Removes a folder but keeps its layers where it was. One undo step.</summary>
+    public void UngroupFolder(LayerNode folder)
+    {
+        if (!folder.IsFolder) { StatusMessage = "Only a folder made with Group into Folder can be removed this way"; return; }
+        DropPending();
+        var list = SiblingsOf(folder);
+        var index = list.IndexOf(folder);
+        var kids = folder.Children.ToList();
+        void Do()
+        {
+            list.Remove(folder);
+            folder.Children.Clear();
+            for (var i = 0; i < kids.Count; i++) { kids[i].Parent = folder.Parent; Insert(list, index + i, kids[i]); }
+            if (kids.Count > 0) SelectedLayer = kids[0];
+        }
+        void Undo()
+        {
+            foreach (var k in kids) list.Remove(k);
+            foreach (var k in kids) { k.Parent = folder; folder.Children.Add(k); }
+            Insert(list, index, folder);
+            SelectedLayer = folder;
+        }
+        Do();
+        Document.History.Push(new LayerCommand("Remove Folder", Undo, Do));
+        AfterEdit($"Removed the folder \"{folder.Name}\", its layers stay");
     }
 
     /// <summary>Lists only shown layers in the panel.</summary>

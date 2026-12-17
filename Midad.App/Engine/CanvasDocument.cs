@@ -254,6 +254,7 @@ public sealed class CanvasDocument : IDisposable
     private SKBitmap? _overviewBmp;
     private SKImage? _overview;
     private readonly object _overviewLock = new();
+    public object OverviewLock => _overviewLock;
     private readonly HashSet<(int tx, int ty)> _overviewDirty = new();
     private bool _overviewDirtyAll = true;
 

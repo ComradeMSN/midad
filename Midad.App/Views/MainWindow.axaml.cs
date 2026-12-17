@@ -26,7 +26,16 @@ public partial class MainWindow : Window
         LayerTree.AddHandler(PointerMovedEvent, LayerTree_PointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerReleasedEvent, LayerTree_PointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerCaptureLostEvent, (_, _) => EndLayerDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
-        Loaded += (_, _) => { ReassertSelection(); _ = OfferRecovery(); };
+        Loaded += async (_, _) =>
+        {
+            ReassertSelection();
+            _ = Task.Run(Midad.Platform.ThumbnailRegistration.Ensure);
+            // a map double-clicked in Explorer (or dropped on Midad.exe)
+            var args = Environment.GetCommandLineArgs();
+            if (args.Length > 1 && File.Exists(args[1]) && Vm is { } vm0)
+                await vm0.OpenAsync(args[1]);
+            _ = OfferRecovery();
+        };
         MapCanvas.CursorMoved += p => Vm?.UpdateCursor(p?.X, p?.Y);
         MapCanvas.AltUsedWithMouse += () => _altUsedWithMouse = true;
         DataContextChanged += (_, _) =>
@@ -96,6 +105,7 @@ public partial class MainWindow : Window
                 case Key.N when shift: vm.NewLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.Y when shift: vm.CloneEraCommand.Execute(null); e.Handled = true; break;
+                case Key.A when shift: vm.PinAlignCommand.Execute(null); e.Handled = true; break;
                 case Key.Delete when shift: vm.DeleteLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.E when !shift: vm.MergeLayerDownCommand.Execute(null); e.Handled = true; break;
                 case Key.M: vm.MoveOutlineTool(); e.Handled = true; break;
@@ -215,6 +225,8 @@ public partial class MainWindow : Window
     private void Paste_Click(object? sender, RoutedEventArgs e) => _ = PasteFromClipboard(false);
     private void PasteNew_Click(object? sender, RoutedEventArgs e) => _ = PasteFromClipboard(true);
 
+    private uint _ownClipboard; // clipboard sequence number right after Midad copied
+
     private async Task CopyToClipboard(bool cut)
     {
         if (Vm is not { IsBusy: false } vm) return;
@@ -224,30 +236,30 @@ public partial class MainWindow : Window
         {
             using var ms = new MemoryStream(png);
             await cb.SetBitmapAsync(new Avalonia.Media.Imaging.Bitmap(ms));
+            _ownClipboard = OperatingSystem.IsWindows() ? Midad.Platform.WinClipboard.GetClipboardSequenceNumber() : 0;
         }
         catch (Exception ex) { vm.StatusMessage += $" (Windows clipboard: {ex.Message})"; }
     }
 
-    private async Task PasteFromClipboard(bool newLayer)
+    /// <summary>
+    /// Ctrl+V: Midad's own copy keeps its exact pixels and place. Anything else on the clipboard
+    /// (a screenshot, a picture from a browser, an image file copied in Explorer) becomes a
+    /// 50% Reference layer in the active era, centred on the view, ready to move / scale.
+    /// </summary>
+    private Task PasteFromClipboard(bool newLayer)
     {
-        if (Vm is not { IsBusy: false } vm) return;
-        Avalonia.Media.Imaging.Bitmap? bmp = null;
-        try { if (Clipboard is { } cb) bmp = await cb.TryGetBitmapAsync(); }
-        catch { bmp = null; }
-        if (bmp != null && !vm.ClipboardIsOurs(bmp.PixelSize.Width, bmp.PixelSize.Height))
+        if (Vm is not { IsBusy: false } vm) return Task.CompletedTask;
+        var ours = OperatingSystem.IsWindows() && Midad.Platform.WinClipboard.GetClipboardSequenceNumber() == _ownClipboard;
+        if (ours && vm.HasCopy) { vm.PasteOwn(newLayer); return Task.CompletedTask; }
+        using var image = Midad.Platform.WinClipboard.ReadImage(out var why);
+        if (image != null)
         {
-            using var ms = new MemoryStream();
-#pragma warning disable CS0618 // the default PNG encoder is what we want here
-            bmp.Save(ms);
-#pragma warning restore CS0618
-            ms.Position = 0;
-            using var sk = SkiaSharp.SKBitmap.Decode(ms);
-            if (sk == null) { vm.StatusMessage = "The clipboard image could not be read"; return; }
             var view = MapCanvas.VisibleDocRect;
-            vm.PasteImage(sk, view.Center.X, view.Center.Y);
-            return;
+            vm.PasteImage(image, view.Center.X, view.Center.Y);
         }
-        if (vm.ClipboardIsOurs(bmp?.PixelSize.Width ?? -1, bmp?.PixelSize.Height ?? -1) || bmp == null) vm.PasteOwn(newLayer);
+        else if (vm.HasCopy) vm.PasteOwn(newLayer);
+        else vm.StatusMessage = why ?? "Nothing to paste";
+        return Task.CompletedTask;
     }
 
     // ----- Unsaved changes and recovery -----
@@ -392,9 +404,12 @@ public partial class MainWindow : Window
             case "duplicate": vm.DuplicateLayerCommand.Execute(n); break;
             case "clone": vm.CloneEraCommand.Execute(n); break;
             case "merge": vm.SelectedLayer = n; vm.MergeLayerDownCommand.Execute(null); break;
+            case "pin": vm.SelectedLayer = n; vm.PinAlignCommand.Execute(null); break;
             case "convert": vm.ConvertRoleCommand.Execute(n); break;
             case "delete": vm.DeleteLayerCommand.Execute(n); break;
             case "group": vm.MakeGroup(SelectedNodes(n)); break;
+            case "folder": vm.GroupIntoFolder(SelectedNodes(n)); break;
+            case "unfolder": vm.UngroupFolder(n); break;
             case "ungroup": vm.LeaveGroup(SelectedNodes(n)); break;
         }
     }
@@ -446,11 +461,39 @@ public partial class MainWindow : Window
 
     private void LayerIcon_Tapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Control { DataContext: LayerNode { IsEra: true } n })
+        if (sender is Control { DataContext: LayerNode { IsContainer: true } n })
         {
             n.IsExpanded = !n.IsExpanded;
             e.Handled = true;
         }
+    }
+
+    private static readonly (LayerRole Role, string Text)[] TypeChoices =
+    [
+        (LayerRole.EraMap, "Map (fills and borders)"),
+        (LayerRole.Topography, "Topography (Multiply, goes to the Global Stack)"),
+        (LayerRole.Base, "Base (under every era, goes to the Global Stack)"),
+        (LayerRole.Glow, "Glow (goes to the Global Stack)"),
+        (LayerRole.Reference, "Reference (50%)"),
+        (LayerRole.Occupation, "Occupation"),
+        (LayerRole.Cities, "Cities"),
+        (LayerRole.Flags, "Flags"),
+        (LayerRole.Labels, "Labels"),
+    ];
+
+    /// <summary>Double-click on a layer's type icon: the list of types (per the user).</summary>
+    private void LayerIcon_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not Control { DataContext: LayerNode { IsContainer: false } n } c) return;
+        e.Handled = true;
+        var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var (role, text) in TypeChoices)
+        {
+            var item = new MenuItem { Header = (n.Role == role ? "\u2713  " : "     ") + text, Tag = "role:" + role, DataContext = n };
+            item.Click += LayerMenu_Click;
+            flyout.Items.Add(item);
+        }
+        flyout.ShowAt(c);
     }
 
     private LayerNode? _dragNode;
@@ -488,10 +531,10 @@ public partial class MainWindow : Window
     {
         // The fold area (per the user): everything left of a folder's row, arrow included.
         // Left-click opens / folds it, right-click opens the row's menu.
-        if (FoldAreaItem(e.Source as Visual) is { DataContext: LayerNode { IsEra: true } folder } item)
+        if (FoldAreaItem(e.Source as Visual) is { DataContext: LayerNode folder } item)
         {
             var props = e.GetCurrentPoint(LayerTree).Properties;
-            if (props.IsLeftButtonPressed) { folder.IsExpanded = !folder.IsExpanded; e.Handled = true; return; }
+            if (props.IsLeftButtonPressed && folder.IsContainer) { folder.IsExpanded = !folder.IsExpanded; e.Handled = true; return; }
             if (props.IsRightButtonPressed)
             {
                 var row = item.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext == folder);
@@ -539,6 +582,7 @@ public partial class MainWindow : Window
             var h = row.Bounds.Height;
             var place = target.IsEra && !_dragNode.IsEra
                 ? MainWindowViewModel.DropPlace.Into
+                : target.IsFolder && y > h * 0.3 && y < h * 0.7 ? MainWindowViewModel.DropPlace.Into
                 : y < h / 2 ? MainWindowViewModel.DropPlace.Before : MainWindowViewModel.DropPlace.After;
             if (vm.DropTarget(_dragNode, target, place) != null)
             {

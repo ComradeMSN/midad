@@ -116,4 +116,75 @@ public static class MoveOps
             c => c.DrawBitmap(image, x, y));
         return f;
     }
+
+    /// <summary>
+    /// <paramref name="src"/> drawn through matrix <paramref name="m"/> (map to map) into a new buffer.
+    /// Each source tile is drawn with a 2 px border from its neighbours so no seams show between tiles.
+    /// </summary>
+    public static TileBuffer Transform(TileBuffer src, SKMatrix m, SKSamplingOptions sampling)
+    {
+        var dst = new TileBuffer(src.Width, src.Height);
+        const int A = 2;
+        foreach (var (sx, sy) in src.Keys())
+        {
+            if (src.GetTile(sx, sy, false) == null) continue;
+            using var apron = new SKBitmap(new SKImageInfo(T + 2 * A, T + 2 * A, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var ac = new SKCanvas(apron))
+            {
+                ac.Clear(SKColors.Transparent);
+                for (var oy = -1; oy <= 1; oy++)
+                for (var ox = -1; ox <= 1; ox++)
+                {
+                    var t = src.GetTile(sx + ox, sy + oy, false);
+                    if (t == null) continue;
+                    lock (src.SyncRoot) ac.DrawBitmap(t, A + ox * T, A + oy * T);
+                }
+            }
+            using var img = SKImage.FromBitmap(apron);
+            var srcRect = SKRect.Create(sx * T, sy * T, T, T);
+            var bounds = m.MapRect(srcRect);
+            int tx0 = Math.Max(0, (int)Math.Floor(bounds.Left / T)), ty0 = Math.Max(0, (int)Math.Floor(bounds.Top / T));
+            int tx1 = Math.Min(dst.TilesX - 1, (int)Math.Floor((bounds.Right - 0.001f) / T)), ty1 = Math.Min(dst.TilesY - 1, (int)Math.Floor((bounds.Bottom - 0.001f) / T));
+            for (var ty = ty0; ty <= ty1; ty++)
+            for (var tx = tx0; tx <= tx1; tx++)
+            {
+                var tile = dst.GetTile(tx, ty, true)!;
+                lock (dst.SyncRoot)
+                {
+                    using var c = new SKCanvas(tile);
+                    c.Translate(-tx * T, -ty * T);
+                    c.Concat(m);
+                    using var paint = new SKPaint { IsAntialias = false };
+                    c.DrawImage(img, SKRect.Create(A, A, T, T), srcRect, sampling, paint);
+                }
+                dst.MarkDirty(tx, ty);
+            }
+        }
+        dst.Compact();
+        return dst;
+    }
+
+    /// <summary>A small picture (longest side at most <paramref name="max"/>) of the pixels inside <paramref name="r"/>.</summary>
+    public static SKImage PreviewImage(TileBuffer src, SKRect r, int max)
+    {
+        var k = Math.Min(1f, max / Math.Max(r.Width, r.Height));
+        int w = Math.Max(1, (int)Math.Ceiling(r.Width * k)), h = Math.Max(1, (int)Math.Ceiling(r.Height * k));
+        using var surf = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var c = surf.Canvas;
+        c.Clear(SKColors.Transparent);
+        c.Scale(w / r.Width, h / r.Height);
+        c.Translate(-r.Left, -r.Top);
+        using var paint = new SKPaint();
+        foreach (var (tx, ty) in src.Keys())
+        {
+            var tile = src.GetTile(tx, ty, false);
+            if (tile == null) continue;
+            lock (src.SyncRoot)
+            {
+                using var img = SKImage.FromBitmap(tile);
+                c.DrawImage(img, SKRect.Create(tx * T, ty * T, T, T), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+            }
+        }
+        return surf.Snapshot();
+    }
 }

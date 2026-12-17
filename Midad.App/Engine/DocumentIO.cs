@@ -275,6 +275,21 @@ public static class DocumentIO
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>Saves to a temporary file first, so a failed save never damages the previous file.</summary>
+    /// <summary>The whole map as a PNG, longest side <paramref name="max"/> pixels.</summary>
+    public static byte[] Thumbnail(CanvasDocument doc, int max)
+    {
+        var ov = doc.GetOverview();
+        var k = Math.Min(1f, max / (float)Math.Max(ov.Width, ov.Height));
+        int w = Math.Max(1, (int)Math.Round(ov.Width * k)), h = Math.Max(1, (int)Math.Round(ov.Height * k));
+        using var surf = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        surf.Canvas.Clear(doc.Background);
+        lock (doc.OverviewLock)
+            surf.Canvas.DrawImage(ov, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        using var img = surf.Snapshot();
+        using var data = img.Encode(SKEncodedImageFormat.Png, 90);
+        return data.ToArray();
+    }
+
     public static void SaveMidad(CanvasDocument doc, string path, IProgress<double>? progress = null)
     {
         // Snapshot the tree first (the caller keeps the UI from changing it while saving).
@@ -309,6 +324,15 @@ public static class DocumentIO
         {
             using (var e = zip.CreateEntry("manifest.json", CompressionLevel.Optimal).Open())
                 JsonSerializer.Serialize(e, manifest, Json);
+
+            // A small picture of the map, shown by Windows Explorer as the file's thumbnail (like Paint.NET).
+            try
+            {
+                var png = Thumbnail(doc, 512);
+                using var te = zip.CreateEntry("thumbnail.png", CompressionLevel.NoCompression).Open();
+                te.Write(png);
+            }
+            catch { /* a missing thumbnail never stops a save */ }
 
             var all = buffers.SelectMany((b, id) => b.Keys().Select(k => (id, b, k.tx, k.ty))).ToList();
             var info = new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul);

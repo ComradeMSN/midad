@@ -21,7 +21,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     /// <summary>Lets the canvas control reach the tool host through a binding.</summary>
     public ICanvasToolHost ToolHost => this;
 
-    public CursorOutline? Outline => SelectedTool.Kind switch
+    public CursorOutline? Outline => _pin != null ? null : SelectedTool.Kind switch
     {
         ToolKind.Brush => new CursorOutline((int)BrushSize, ShapeIndex == 1),
         ToolKind.Eraser => new CursorOutline((int)EraserSize, ShapeIndex == 1),
@@ -54,6 +54,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     public void PointerDown(double x, double y, bool rightButton, KeyModifiers modifiers)
     {
         if (IsBusy) return; // a file is being opened or saved
+        if (_pin != null) { PinDown(x, y, rightButton); return; }
         switch (SelectedTool.Kind)
         {
             case ToolKind.Brush when modifiers.HasFlag(KeyModifiers.Control):
@@ -92,6 +93,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
 
     public void PointerDrag(double x, double y)
     {
+        if (_pin != null) { PinDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Lasso) { LassoDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Move) { _lastMoveX = x; _lastMoveY = y; MoveDrag(x, y); return; }
@@ -103,6 +105,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
 
     public void PointerUp()
     {
+        if (_pin != null) { PinUp(); return; }
         if (SelectedTool.Kind == ToolKind.Lasso && LassoTypeIndex == 0) { FinishLasso(); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineUp(); return; }
         if (SelectedTool.Kind == ToolKind.Move) { MoveUp(_lastMoveX, _lastMoveY); return; }

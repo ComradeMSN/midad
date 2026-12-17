@@ -146,6 +146,7 @@
             <Separator />
             <MenuItem Header="Duplicate Layer" InputGesture="Ctrl+Shift+D" Command="{Binding DuplicateLayerCommand}" />
             <MenuItem Header="Merge Layer Down" InputGesture="Ctrl+E" Command="{Binding MergeLayerDownCommand}" />
+            <MenuItem Header="Pin Alignment (line up a reference)" InputGesture="Ctrl+Shift+A" Command="{Binding PinAlignCommand}" />
             <MenuItem Header="Delete Layer" InputGesture="Ctrl+Shift+Delete" Command="{Binding DeleteLayerCommand}" />
             <Separator />
             <MenuItem Header="Move Layer Up" Command="{Binding MoveLayerUpCommand}" />
@@ -483,6 +484,15 @@
 
       <!-- Center: tiled map canvas -->
       <c:MapCanvasControl Grid.Column="1" Name="MapCanvas" Document="{Binding Document}" ToolHost="{Binding ToolHost}" Zoom="{Binding Zoom, Mode=TwoWay}" />
+      <Border Grid.Column="1" IsVisible="{Binding IsPinAligning}" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,10,0,0"
+              Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="6" Padding="10,6">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Path Classes="icon" Data="{x:Static m:Icons.Pin}" VerticalAlignment="Center" />
+          <TextBlock VerticalAlignment="Center" Text="Pin Alignment: click a place on the reference, then where it belongs on the map. 2 pins: turn + resize, 3: stretch, 4+: bend" />
+          <Button Classes="flat" Width="NaN" Padding="8,2" Content="Apply (Enter)" Command="{Binding PinAlignCommand}" />
+          <Button Classes="flat" Width="NaN" Padding="8,2" Content="Cancel (Esc)" Command="{Binding CancelPinAlignCommandCommand}" />
+        </StackPanel>
+      </Border>
 
       <!-- Right dock: GIMP-style layer panel -->
       <Border Grid.Column="2" Width="300" IsVisible="{Binding ShowLayersPanel}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
@@ -519,6 +529,8 @@
               <Button Classes="flat" ToolTip.Tip="New Era: a new era folder with one empty layer" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Clone Era (Ctrl+Shift+Y): copy the whole era, all layers and pixels, as a new era to edit" Command="{Binding CloneEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CloneEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Add a Border Glow layer (the live glow effect comes later)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
+              <ToggleButton Classes="flat" IsChecked="{Binding IsPinAligning, Mode=OneWay}" Command="{Binding PinAlignCommand}"
+                            ToolTip.Tip="Pin Alignment (Ctrl+Shift+A): line up the selected reference picture with the map by clicking matching places. Click again or Enter to apply"><Path Classes="icon" Data="{x:Static m:Icons.Pin}" /></ToggleButton>
               <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+E): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Move Layer Up" Command="{Binding MoveLayerUpCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveUp}" /></Button>
@@ -550,6 +562,7 @@
                       <MenuItem Header="Duplicate" Tag="duplicate" Click="LayerMenu_Click" />
                       <MenuItem Header="Clone Era" Tag="clone" Click="LayerMenu_Click" />
                       <MenuItem Header="Merge Down" Tag="merge" Click="LayerMenu_Click" />
+                      <MenuItem Header="Pin Alignment (line up with the map)" Tag="pin" Click="LayerMenu_Click" IsVisible="{Binding IsRaster}" />
                       <MenuItem Header="Layer Type">
                         <MenuItem Header="Map (fills and borders)" Tag="role:EraMap" Click="LayerMenu_Click" />
                         <MenuItem Header="Topography (Multiply)" Tag="role:Topography" Click="LayerMenu_Click" />
@@ -561,6 +574,9 @@
                         <MenuItem Header="Flags" Tag="role:Flags" Click="LayerMenu_Click" />
                         <MenuItem Header="Labels" Tag="role:Labels" Click="LayerMenu_Click" />
                       </MenuItem>
+                      <Separator />
+                      <MenuItem Header="Group into Folder (the Ctrl+clicked layers)" Tag="folder" Click="LayerMenu_Click" />
+                      <MenuItem Header="Remove Folder (keep its layers)" Tag="unfolder" Click="LayerMenu_Click" IsVisible="{Binding IsFolder}" />
                       <Separator />
                       <MenuItem Header="Show One at a Time (group the Ctrl+clicked layers)" Tag="group" Click="LayerMenu_Click" />
                       <MenuItem Header="Leave Group" Tag="ungroup" Click="LayerMenu_Click" />
@@ -587,7 +603,7 @@
                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" IsVisible="{Binding HasThumbnail}" RenderOptions.BitmapInterpolationMode="HighQuality" />
                       </Panel>
                     </Border>
-                    <Border Grid.Column="2" Background="Transparent" Cursor="Hand" Tapped="LayerIcon_Tapped" ToolTip.Tip="{Binding IconTip}">
+                    <Border Grid.Column="2" Background="Transparent" Cursor="Hand" Tapped="LayerIcon_Tapped" DoubleTapped="LayerIcon_DoubleTapped" ToolTip.Tip="{Binding IconTip}">
                       <Path Classes="icon" Data="{Binding Icon}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <Panel Grid.Column="3" Margin="4,0,0,0" VerticalAlignment="Center">
