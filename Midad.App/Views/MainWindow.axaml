@@ -15,6 +15,14 @@
     <Style Selector="TreeView.layers TreeViewItem">
       <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
     </Style>
+    <!-- Bigger expand arrow for era folders, easy to hit -->
+    <Style Selector="TreeView.layers TreeViewItem /template/ ToggleButton#PART_ExpandCollapseChevron">
+      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="MinHeight" Value="34" />
+    </Style>
+    <Style Selector="TreeView.layers TreeViewItem /template/ Border#PART_ExpandCollapseChevronContainer">
+      <Setter Property="MinWidth" Value="26" />
+    </Style>
     <Style Selector="Border.row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -68,7 +76,10 @@
                 <ListBox Name="HistoryList" Classes="history" ItemsSource="{Binding HistoryItems}" SelectedItem="{Binding CurrentHistory, Mode=OneWay}" Tapped="HistoryList_Tapped">
                   <ListBox.ItemTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding Name}" Opacity="{Binding TextOpacity}" FontStyle="{Binding IsUndone, Converter={x:Static c:BoolToItalic.Instance}}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8" Opacity="{Binding TextOpacity}">
+                        <Path Classes="icon" Data="{Binding Icon}" Opacity="1" />
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontStyle="{Binding IsUndone, Converter={x:Static c:BoolToItalic.Instance}}" />
+                      </StackPanel>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
                 </ListBox>
@@ -247,7 +258,9 @@
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Solid line." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Path Classes="icon" Data="{x:Static m:Icons.LineSolid}" /></RadioButton>
-                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (arrives in Phase 2; solid for now)." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Pin: a line that ends in a round dot (3 times the line width), to point from a flag or label to a place. The dot goes at the end you drag to."
+                             IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.LinePin}" /><Path Classes="iconfill" Data="{x:Static m:Icons.LinePinDot}" /></Grid></RadioButton>
+                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (not built yet; drawn solid for now)." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
               </StackPanel>
               </Border>
             </StackPanel>
@@ -326,10 +339,10 @@
 
       <!-- Collapsed docks leave a thin strip with a button to bring them back -->
       <Border Grid.Column="0" Width="18" IsVisible="{Binding ToolsPanelCollapsed}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,1,0">
-        <Button Classes="flat" Width="16" Height="40" VerticalAlignment="Top" Margin="0,6,0,0" ToolTip.Tip="Show Tools and Colors (F5)" Command="{Binding ToggleToolsPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseRight}" /></Button>
+        <Button Classes="flat" Width="16" Height="NaN" VerticalAlignment="Stretch" ToolTip.Tip="Show Tools and Colors (F5)" Command="{Binding ToggleToolsPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseRight}" /></Button>
       </Border>
       <Border Grid.Column="2" Width="18" IsVisible="{Binding LayersPanelCollapsed}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
-        <Button Classes="flat" Width="16" Height="40" VerticalAlignment="Top" Margin="0,6,0,0" ToolTip.Tip="Show Layers (F7)" Command="{Binding ToggleLayersPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseLeft}" /></Button>
+        <Button Classes="flat" Width="16" Height="NaN" VerticalAlignment="Stretch" ToolTip.Tip="Show Layers (F7)" Command="{Binding ToggleLayersPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseLeft}" /></Button>
       </Border>
 
       <!-- Left dock: Tools above Colors -->
@@ -349,7 +362,7 @@
                   <DataTemplate>
                     <ToggleButton Classes="flat tool" IsChecked="{Binding IsSelected, Mode=OneWay}" ToolTip.Tip="{Binding Tip}"
                                   Command="{Binding $parent[ItemsControl].DataContext.SelectToolCommand}" CommandParameter="{Binding}">
-                      <Viewbox Width="21" Height="21"><Path Classes="icon" Data="{Binding Icon}" /></Viewbox>
+                      <Viewbox Width="26" Height="26"><Path Classes="icon" Data="{Binding Icon}" /></Viewbox>
                     </ToggleButton>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -361,12 +374,12 @@
             <StackPanel Spacing="6">
               <TextBlock Text="Colors" Classes="lbl" />
               <Grid ColumnDefinitions="Auto,*">
-                <Canvas Width="58" Height="48">
-                  <Border Canvas.Left="20" Canvas.Top="16" Width="30" Height="30" Background="{StaticResource CheckerBrush}"
+                <Canvas Width="76" Height="62">
+                  <Border Canvas.Left="26" Canvas.Top="20" Width="40" Height="40" Background="{StaticResource CheckerBrush}"
                           Cursor="Hand" ToolTip.Tip="Secondary color (click to edit)" PointerPressed="Secondary_Pressed">
                     <Border Background="{Binding SecondaryBrush}" BorderBrush="#000000" BorderThickness="1" />
                   </Border>
-                  <Border Canvas.Left="2" Canvas.Top="2" Width="30" Height="30" Background="{StaticResource CheckerBrush}"
+                  <Border Canvas.Left="2" Canvas.Top="2" Width="40" Height="40" Background="{StaticResource CheckerBrush}"
                           Cursor="Hand" ToolTip.Tip="Primary color (click to edit)" PointerPressed="Primary_Pressed">
                     <Border Background="{Binding PrimaryBrush}" BorderBrush="#FFFFFF" BorderThickness="1" />
                   </Border>
@@ -386,14 +399,14 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border Width="18" Height="18" Margin="0,0,3,3" Background="{Binding Brush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1"
+                    <Border Width="24" Height="24" Margin="0,0,4,4" Background="{Binding Brush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1"
                             Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="Swatch_Pressed" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock FontSize="11" Foreground="#6E6E6E" TextWrapping="Wrap" Text="Nation swatches appear here when you place flags or state labels (Phase 3)." IsVisible="{Binding !NationSwatches.Count}" />
 
-              <Grid ColumnDefinitions="16,*,42" RowDefinitions="26,26,26,26,28">
+              <Grid ColumnDefinitions="16,*,46" RowDefinitions="28,28,28,28,8,28,28,28,32">
                 <TextBlock Grid.Row="0" Classes="lbl" Text="R" />
                 <c:ChannelSlider Grid.Row="0" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditR}" StartColor="{Binding RStart}" EndColor="{Binding REnd}" />
                 <TextBox Grid.Row="0" Grid.Column="2" Classes="num" Text="{Binding EditR, StringFormat='0'}" />
@@ -406,8 +419,17 @@
                 <TextBlock Grid.Row="3" Classes="lbl" Text="A" />
                 <c:ChannelSlider Grid.Row="3" Grid.Column="1" Margin="0,0,8,0" Value="{Binding EditA}" StartColor="{Binding AStart}" EndColor="{Binding AEnd}" />
                 <TextBox Grid.Row="3" Grid.Column="2" Classes="num" Text="{Binding EditA, StringFormat='0'}" />
-                <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Classes="lbl" Text="Hex" HorizontalAlignment="Left" />
-                <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Classes="num" Margin="30,4,0,0" Text="{Binding HexText}" KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" />
+                <TextBlock Grid.Row="5" Classes="lbl" Text="H" ToolTip.Tip="Hue: which colour (0 to 360)" />
+                <c:ChannelSlider Grid.Row="5" Grid.Column="1" Margin="0,0,8,0" Maximum="360" Rainbow="True" Value="{Binding EditH}" ToolTip.Tip="Hue: which colour (0 to 360)" />
+                <TextBox Grid.Row="5" Grid.Column="2" Classes="num" Text="{Binding EditH, StringFormat='0'}" />
+                <TextBlock Grid.Row="6" Classes="lbl" Text="S" ToolTip.Tip="Saturation: 0 = grey, 100 = full colour" />
+                <c:ChannelSlider Grid.Row="6" Grid.Column="1" Margin="0,0,8,0" Maximum="100" Value="{Binding EditS}" StartColor="{Binding SStart}" EndColor="{Binding SEnd}" ToolTip.Tip="Saturation: 0 = grey, 100 = full colour" />
+                <TextBox Grid.Row="6" Grid.Column="2" Classes="num" Text="{Binding EditS, StringFormat='0'}" />
+                <TextBlock Grid.Row="7" Classes="lbl" Text="V" ToolTip.Tip="Brightness: lower for a darker shade of the same colour" />
+                <c:ChannelSlider Grid.Row="7" Grid.Column="1" Margin="0,0,8,0" Maximum="100" Value="{Binding EditV}" StartColor="{Binding VStart}" EndColor="{Binding VEnd}" ToolTip.Tip="Brightness: lower for a darker shade of the same colour" />
+                <TextBox Grid.Row="7" Grid.Column="2" Classes="num" Text="{Binding EditV, StringFormat='0'}" />
+                <TextBlock Grid.Row="8" Grid.ColumnSpan="2" Classes="lbl" Text="Hex" HorizontalAlignment="Left" />
+                <TextBox Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2" Classes="num" Margin="30,4,0,0" Text="{Binding HexText}" KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" />
               </Grid>
             </StackPanel>
           </Border>
@@ -457,10 +479,10 @@
           </Border>
 
           <Panel>
-          <TreeView Name="LayerTree" Classes="layers" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding CurrentLayers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" Background="Transparent">
+          <TreeView Name="LayerTree" Classes="layers" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding CurrentLayers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" SelectionMode="Multiple" Background="Transparent">
             <TreeView.ItemTemplate>
               <TreeDataTemplate ItemsSource="{Binding Children}">
-                <Border Classes="row" Classes.activeEra="{Binding IsActiveEra}" BorderThickness="3,0,0,0" Height="30">
+                <Border Classes="row" Classes.activeEra="{Binding IsActiveEra}" BorderThickness="3,0,0,0" Height="34">
                   <Border.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="Mode">
@@ -481,20 +503,33 @@
                       <MenuItem Header="Merge Down" Tag="merge" Click="LayerMenu_Click" />
                       <MenuItem Header="Convert Role (Reference / Era Map Layer)" Tag="convert" Click="LayerMenu_Click" />
                       <Separator />
+                      <MenuItem Header="Show One at a Time (group the Ctrl+clicked layers)" Tag="group" Click="LayerMenu_Click" />
+                      <MenuItem Header="Leave Group" Tag="ungroup" Click="LayerMenu_Click" />
+                      <Separator />
                       <MenuItem Header="Delete" Tag="delete" Click="LayerMenu_Click" />
                     </ContextMenu>
                   </Border.ContextMenu>
-                  <Grid ColumnDefinitions="22,30,20,*,Auto,22" Margin="0,0,4,0">
-                    <ToggleButton Classes="flat" Width="20" Height="20" IsChecked="{Binding IsVisible}" ToolTip.Tip="{Binding EyeTip}">
-                      <Path Classes="icon" Data="{Binding EyeIcon}" />
-                    </ToggleButton>
-                    <Border Grid.Column="1" Width="26" Height="18" Background="{StaticResource CheckerBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1">
+                  <Grid ColumnDefinitions="24,48,20,*,Auto,22" Margin="0,0,4,0">
+                    <Panel>
+                      <ToggleButton Classes="flat eye" Width="22" Height="22" IsChecked="{Binding IsVisible}" ToolTip.Tip="{Binding EyeTip}">
+                        <Path Classes="icon" Data="{Binding EyeIcon}" />
+                      </ToggleButton>
+                      <Ellipse Width="7" Height="7" Fill="{Binding GroupBrush}" IsVisible="{Binding HasGroup}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,0"
+                               IsHitTestVisible="False" />
+                    </Panel>
+                    <Border Grid.Column="1" Width="44" Height="28" Background="{StaticResource CheckerBrush}" BorderBrush="{Binding GroupBrush}" BorderThickness="1"
+                            ToolTip.Placement="Left" ToolTip.ShowDelay="300">
+                      <ToolTip.Tip>
+                        <Image Source="{Binding Thumbnail}" Width="240" Height="160" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                      </ToolTip.Tip>
                       <Panel>
                         <Border Background="{Binding ThumbBrush}" Margin="3" IsVisible="{Binding !HasThumbnail}" />
                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" IsVisible="{Binding HasThumbnail}" RenderOptions.BitmapInterpolationMode="HighQuality" />
                       </Panel>
                     </Border>
-                    <Path Grid.Column="2" Classes="icon" Data="{Binding Icon}" HorizontalAlignment="Center" />
+                    <Border Grid.Column="2" Background="Transparent" Cursor="Hand" Tapped="LayerIcon_Tapped" ToolTip.Tip="{Binding IconTip}">
+                      <Path Classes="icon" Data="{Binding Icon}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
                     <Panel Grid.Column="3" Margin="4,0,0,0" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" IsVisible="{Binding !IsEditing}" TextTrimming="CharacterEllipsis" DoubleTapped="LayerName_DoubleTapped" Background="Transparent" />
                       <TextBox Classes="num" Text="{Binding Name}" IsVisible="{Binding IsEditing}" KeyDown="Rename_KeyDown" LostFocus="Rename_LostFocus" PropertyChanged="Rename_PropertyChanged" />

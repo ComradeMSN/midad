@@ -82,8 +82,12 @@ public sealed class CanvasDocument : IDisposable
 
     private static readonly HashSet<string> LookProps = [nameof(LayerNode.IsVisible), nameof(LayerNode.Opacity), nameof(LayerNode.BlendMode), nameof(LayerNode.Role)];
 
+    /// <summary>Raised when any layer's property changes (for one-at-a-time groups).</summary>
+    public event Action<LayerNode, string>? NodeChanged;
+
     private void OnNodeChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (sender is LayerNode node && e.PropertyName != null) NodeChanged?.Invoke(node, e.PropertyName);
         if (e.PropertyName != null && LookProps.Contains(e.PropertyName)) RebuildStack();
     }
 

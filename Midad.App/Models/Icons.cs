@@ -81,5 +81,7 @@ public static class Icons
     public static Geometry FillSolid { get; } = P("M2,2 H14 V14 H2 Z");
     public static Geometry FillStripes { get; } = P("M2.5,2.5 H13.5 V13.5 H2.5 Z M2.5,8 L8,2.5 M2.5,13.5 L13.5,2.5 M8,13.5 L13.5,8");
     public static Geometry LineSolid { get; } = P("M2,8 H14");
+    public static Geometry LinePin { get; } = P("M2.5,13.5 L9,7");
+    public static Geometry LinePinDot { get; } = P("M14,5 A3,3 0 1 1 8,5 A3,3 0 1 1 14,5 Z");
     public static Geometry LineDashed { get; } = P("M2,8 H5 M7,8 H9 M11,8 H14");
 }

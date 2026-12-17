@@ -61,6 +61,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SyncEditorFromColor();
         StartThumbnails();
         WatchHistory();
+        HookGroups();
     }
 
     // ---------------- Tools ----------------
@@ -203,6 +204,52 @@ public partial class MainWindowViewModel : ViewModelBase
     partial void OnEditBChanged(double value) { ApplyEditor(); RaiseGradients(); }
     partial void OnEditAChanged(double value) { ApplyEditor(); RaiseGradients(); }
 
+    // H / S / V bars (Paint.NET's expanded colour panel): S = 0 gives greys, V picks darker / lighter shades.
+    [ObservableProperty] private double _editH;
+    [ObservableProperty] private double _editS;
+    [ObservableProperty] private double _editV;
+    private bool _hsvDriving;
+
+    partial void OnEditHChanged(double value) => ApplyHsv();
+    partial void OnEditSChanged(double value) => ApplyHsv();
+    partial void OnEditVChanged(double value) => ApplyHsv();
+
+    private void ApplyHsv()
+    {
+        if (_syncing) return;
+        var (r, g, b) = HsvToRgb(EditH, EditS / 100, EditV / 100);
+        _hsvDriving = true;
+        var c = Color.FromArgb(Cb(EditA), r, g, b);
+        if (EditingPrimary) PrimaryColor = c; else SecondaryColor = c;
+        _hsvDriving = false;
+        RaiseGradients();
+    }
+
+    public static (byte R, byte G, byte B) HsvToRgb(double h, double s, double v)
+    {
+        h = ((h % 360) + 360) % 360 / 60;
+        var i = (int)Math.Floor(h);
+        var f = h - i;
+        double p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+        var (r, g, b) = i switch { 0 => (v, t, p), 1 => (q, v, p), 2 => (p, v, t), 3 => (p, q, v), 4 => (t, p, v), _ => (v, p, q) };
+        return (Cb(r * 255), Cb(g * 255), Cb(b * 255));
+    }
+
+    public static (double H, double S, double V) RgbToHsv(Color c)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
+        double h = d == 0 ? 0 : max == r ? 60 * (((g - b) / d) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+        if (h < 0) h += 360;
+        return (h, max == 0 ? 0 : d / max * 100, max * 100);
+    }
+
+    private Color Hsv(double h, double s, double v) { var (r, g, b) = HsvToRgb(h, s, v); return Color.FromRgb(r, g, b); }
+    public Color SStart => Hsv(EditH, 0, EditV / 100);
+    public Color SEnd => Hsv(EditH, 1, EditV / 100);
+    public Color VStart => Colors.Black;
+    public Color VEnd => Hsv(EditH, EditS / 100, 1);
+
     // Gradient ends for each channel bar: the current color with that channel at 0 and at 255.
     private static byte Cb(double v) => (byte)Math.Clamp(Math.Round(v), 0, 255);
     public Color RStart => Color.FromRgb(0, Cb(EditG), Cb(EditB));
@@ -216,7 +263,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void RaiseGradients()
     {
-        foreach (var n in new[] { nameof(RStart), nameof(REnd), nameof(GStart), nameof(GEnd), nameof(BStart), nameof(BEnd), nameof(AStart), nameof(AEnd) })
+        foreach (var n in new[] { nameof(RStart), nameof(REnd), nameof(GStart), nameof(GEnd), nameof(BStart), nameof(BEnd), nameof(AStart), nameof(AEnd),
+                     nameof(SStart), nameof(SEnd), nameof(VEnd) })
             OnPropertyChanged(n);
     }
     partial void OnPrimaryColorChanged(Color value) { if (EditingPrimary) SyncEditorFromColor(); }
@@ -238,8 +286,16 @@ public partial class MainWindowViewModel : ViewModelBase
         _syncing = true;
         var c = EditedColor;
         EditR = c.R; EditG = c.G; EditB = c.B; EditA = c.A;
+        if (!_hsvDriving)
+        {
+            var (h, sat, v) = RgbToHsv(c);
+            if (sat > 0 && v > 0) EditH = Math.Round(h); // greys keep the last hue
+            if (v > 0) EditS = Math.Round(sat);
+            EditV = Math.Round(v);
+        }
         HexText = c.A == 255 ? $"{c.R:X2}{c.G:X2}{c.B:X2}" : $"{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
         _syncing = false;
+        RaiseGradients();
     }
 
     /// <summary>Commit the Hex box: accepts RRGGBB or AARRGGBB, with or without '#'.</summary>

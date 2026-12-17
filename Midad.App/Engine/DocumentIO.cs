@@ -264,6 +264,7 @@ public static class DocumentIO
         public string Blend { get; set; } = "Normal";
         public bool Expanded { get; set; } = true;
         public bool ActiveEra { get; set; }
+        public int Group { get; set; }
         public string? Folder { get; set; }
         public List<ManifestNode>? Children { get; set; }
     }
@@ -282,7 +283,7 @@ public static class DocumentIO
             var m = new ManifestNode
             {
                 Name = n.Name, Role = n.Role.ToString(), Visible = n.IsVisible, Locked = n.IsLocked, Opacity = n.Opacity,
-                Blend = n.BlendMode, Expanded = n.IsExpanded, ActiveEra = n.IsActiveEra,
+                Blend = n.BlendMode, Expanded = n.IsExpanded, ActiveEra = n.IsActiveEra, Group = n.Group,
             };
             if (n.Pixels != null)
             {
@@ -365,7 +366,7 @@ public static class DocumentIO
                 var role = Enum.TryParse<LayerRole>(n.Role, out var r) ? r : LayerRole.EraMap;
                 var node = new LayerNode(n.Name, role, role == LayerRole.EraFolder ? CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194")) : Avalonia.Media.Colors.Transparent, parent)
                 {
-                    IsVisible = n.Visible, IsLocked = n.Locked, Opacity = n.Opacity, BlendMode = n.Blend, IsExpanded = n.Expanded, IsActiveEra = n.ActiveEra,
+                    IsVisible = n.Visible, IsLocked = n.Locked, Opacity = n.Opacity, BlendMode = n.Blend, IsExpanded = n.Expanded, IsActiveEra = n.ActiveEra, Group = n.Group,
                 };
                 if (n.Folder != null)
                 {

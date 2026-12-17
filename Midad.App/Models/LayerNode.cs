@@ -43,8 +43,17 @@ public partial class LayerNode : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ModeTag), nameof(HasModeTag), nameof(ModeBrush))] private string _blendMode = "Normal";
     [ObservableProperty] private double _opacity = 100;
     [ObservableProperty] private bool _isEditing;
+
+    /// <summary>One-at-a-time group (0 = none): showing one layer of a group hides the others.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(GroupBrush), nameof(HasGroup), nameof(GroupTip))] private int _group;
+    public bool HasGroup => Group != 0;
+    private static readonly string[] GroupColors = ["#E0A030", "#4FB0E0", "#D05AA0", "#60C060", "#B080F0", "#E06050"];
+    public IBrush GroupBrush => new SolidColorBrush(Color.Parse(GroupColors[(Math.Max(1, Group) - 1) % GroupColors.Length]));
+    public string IconTip => IsEra ? (IsExpanded ? "Click to fold this era" : "Click to open this era") : "Layer";
+    public string GroupTip => $"Group {Group}: only one layer with this colour mark is shown at a time. Right-click to leave the group.";
+
     [ObservableProperty] private bool _isActiveEra;
-    [ObservableProperty] private bool _isExpanded = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IconTip))] private bool _isExpanded = true;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ThumbBrush))] private Color _thumbColor;
 
     public bool IsEra => Role == LayerRole.EraFolder;
@@ -92,6 +101,7 @@ public partial class LayerNode : ObservableObject
             IsLocked = IsLocked,
             BlendMode = BlendMode,
             Opacity = Opacity,
+            Group = Group,
         };
         foreach (var c in Children)
         {

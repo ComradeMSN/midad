@@ -83,8 +83,8 @@
       <Setter Property="Background" Value="#3E6A96" />
     </Style>
     <Style Selector="ToggleButton.flat.tool">
-      <Setter Property="Width" Value="30" />
-      <Setter Property="Height" Value="30" />
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
       <Setter Property="Margin" Value="0,0,2,2" />
     </Style>
     <Style Selector="ToggleButton.flat.tool:checked /template/ Border#bd">

@@ -15,6 +15,33 @@ public sealed class HistoryEntry(int index, string name, bool undone, bool curre
     public bool IsUndone { get; } = undone;
     public bool IsCurrent { get; } = current;
     public double TextOpacity => IsUndone ? 0.45 : 1;
+
+    /// <summary>Icon for the step, like Paint.NET's History window.</summary>
+    public Avalonia.Media.Geometry Icon => IconFor(Name);
+
+    public static Avalonia.Media.Geometry IconFor(string name) => name switch
+    {
+        "Open Map" => Icons.Open,
+        "New Map" => Icons.New,
+        _ when name.StartsWith("Brush") => Icons.Brush,
+        _ when name.StartsWith("Eraser") || name == "Erase Selection" => Icons.Eraser,
+        _ when name.Contains("Fill") => Icons.Bucket,
+        _ when name.StartsWith("Magic Wand") => Icons.Wand,
+        _ when name.StartsWith("Lasso") => Icons.Lasso,
+        _ when name.StartsWith("Line") || name.StartsWith("Pin") => Icons.Curve,
+        _ when name == "Deselect" => Icons.Deselect,
+        _ when name.StartsWith("Select") => Icons.SelA,
+        _ when name == "Merge Layer Down" => Icons.MergeDown,
+        _ when name == "Move Layer Up" => Icons.MoveUp,
+        _ when name.StartsWith("Move Layer") => Icons.MoveDown,
+        _ when name.StartsWith("Delete") => Icons.Delete,
+        _ when name.StartsWith("Duplicate") => Icons.Copy,
+        _ when name == "Clone Era" => Icons.CloneEra,
+        _ when name == "New Era" => Icons.NewEra,
+        _ when name.Contains("Layer") => Icons.NewLayer,
+        _ when name.Contains("Group") => Icons.Layer,
+        _ => Icons.History,
+    };
 }
 
 /// <summary>

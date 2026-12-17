@@ -62,8 +62,11 @@ public partial class MainWindowViewModel
         StatusMessage = value.Pixels == null ? $"Era: {value.Name}" : $"Layer: {value.Name}{value.RoleSuffix}";
     }
 
+    private CanvasDocument? _hookedDoc;
+
     partial void OnDocumentChanged(CanvasDocument value)
     {
+        HookGroups();
         OnPropertyChanged(nameof(EraLayers));
         OnPropertyChanged(nameof(GlobalLayers));
         OnPropertyChanged(nameof(CurrentLayers));
@@ -371,6 +374,83 @@ public partial class MainWindowViewModel
         StatusMessage = $"{n.Name} is now {(n.Role == LayerRole.Reference ? "a Reference (.ref)" : "an Era Map Layer")}";
     }
 
+    // ---------------- One-at-a-time groups, solo ----------------
+
+    private void HookGroups()
+    {
+        if (_hookedDoc != null) _hookedDoc.NodeChanged -= OnNodeChanged;
+        _hookedDoc = Document;
+        Document.NodeChanged += OnNodeChanged;
+    }
+
+    private void OnNodeChanged(LayerNode n, string prop)
+    {
+        if (prop != nameof(LayerNode.IsVisible) || !n.IsVisible || n.Group == 0) return;
+        foreach (var other in Document.RasterLayers().Where(o => o != n && o.Group == n.Group && o.IsVisible).ToList())
+            other.IsVisible = false;
+    }
+
+    /// <summary>Right-click on several selected layers: only one of them shows at a time (one undo step).</summary>
+    public void MakeGroup(IReadOnlyList<LayerNode> nodes)
+    {
+        var layers = nodes.Where(n => n.Pixels != null).Distinct().ToList();
+        if (layers.Count < 2) { StatusMessage = "Ctrl+click two or more layers first, then right-click one of them"; return; }
+        var used = Document.RasterLayers().Select(l => l.Group).ToHashSet();
+        var g = 1;
+        while (used.Contains(g)) g++;
+        var before = layers.Select(l => (l, l.Group, l.IsVisible)).ToList();
+        void Apply()
+        {
+            foreach (var l in layers) l.Group = g;
+            var keep = layers.FirstOrDefault(l => l.IsVisible) ?? layers[0];
+            foreach (var l in layers) l.IsVisible = l == keep;
+        }
+        Apply();
+        Document.History.Push(new LayerCommand("Make Group",
+            () => { foreach (var (l, grp, vis) in before) { l.Group = grp; l.IsVisible = vis; } },
+            Apply));
+        AfterEdit($"Group {g}: {layers.Count} layers, one shown at a time");
+    }
+
+    public void LeaveGroup(IReadOnlyList<LayerNode> nodes)
+    {
+        var layers = nodes.Where(n => n.Group != 0).Distinct().ToList();
+        if (layers.Count == 0) { StatusMessage = "This layer is not in a group"; return; }
+        var before = layers.Select(l => (l, l.Group)).ToList();
+        foreach (var l in layers) l.Group = 0;
+        Document.History.Push(new LayerCommand("Leave Group",
+            () => { foreach (var (l, grp) in before) l.Group = grp; },
+            () => { foreach (var l in layers) l.Group = 0; }));
+        AfterEdit("Left the group");
+    }
+
+    private Dictionary<LayerNode, bool>? _soloSaved;
+    private LayerNode? _soloNode;
+
+    /// <summary>
+    /// Shift+click on an eye (like GIMP): show only this layer (and its era), hide every other layer.
+    /// Shift+click the same eye again brings the earlier visibility back.
+    /// </summary>
+    public void SoloLayer(LayerNode n)
+    {
+        if (_soloNode == n && _soloSaved != null)
+        {
+            foreach (var (node, vis) in _soloSaved) node.IsVisible = vis;
+            _soloSaved = null;
+            _soloNode = null;
+            StatusMessage = "All layers back as they were";
+            return;
+        }
+        _soloSaved = Document.AllNodes().ToDictionary(x => x, x => x.IsVisible);
+        _soloNode = n;
+        var era = n.IsEra ? n : n.Parent;
+        if (era is { IsEra: true }) SetActiveEra(era);
+        foreach (var l in Document.RasterLayers())
+            l.IsVisible = n.IsEra ? l.Parent == n : l == n;
+        n.IsVisible = true;
+        StatusMessage = $"Showing only {n.Name}. Shift+click its eye again to bring the others back";
+    }
+
     // ---------------- Thumbnails ----------------
 
     private DispatcherTimer? _thumbTimer;
@@ -391,10 +471,17 @@ public partial class MainWindowViewModel
             n.ThumbVersion = n.Pixels!.Version;
             n.Thumbnail = DrawThumbnail(n.Pixels);
         }
+        // An era folder shows the thumbnail of its main (bottom) layer.
+        foreach (var era in EraLayers)
+        {
+            var main = era.Children.LastOrDefault(c => c.Pixels != null);
+            if (main?.Thumbnail != null && era.Thumbnail != main.Thumbnail) era.Thumbnail = main.Thumbnail;
+        }
         OnPropertyChanged(nameof(MemoryText));
     }
 
-    private const int ThumbW = 48, ThumbH = 32;
+    // Big enough for the hover preview; the row shows it scaled down.
+    private const int ThumbW = 240, ThumbH = 160;
 
     private static Bitmap DrawThumbnail(TileBuffer px)
     {

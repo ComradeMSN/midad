@@ -259,6 +259,8 @@ public partial class MainWindow : Window
             case "merge": vm.SelectedLayer = n; vm.MergeLayerDownCommand.Execute(null); break;
             case "convert": vm.ConvertRoleCommand.Execute(n); break;
             case "delete": vm.DeleteLayerCommand.Execute(n); break;
+            case "group": vm.MakeGroup(SelectedNodes(n)); break;
+            case "ungroup": vm.LeaveGroup(SelectedNodes(n)); break;
         }
     }
 
@@ -300,6 +302,22 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private List<LayerNode> SelectedNodes(LayerNode clicked)
+    {
+        var list = LayerTree.SelectedItems?.OfType<LayerNode>().ToList() ?? [];
+        if (!list.Contains(clicked)) list.Add(clicked);
+        return list;
+    }
+
+    private void LayerIcon_Tapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: LayerNode { IsEra: true } n })
+        {
+            n.IsExpanded = !n.IsExpanded;
+            e.Handled = true;
+        }
+    }
+
     private LayerNode? _dragNode;
     private Point _dragStart;
     private bool _dragging;
@@ -315,6 +333,14 @@ public partial class MainWindow : Window
     private void LayerTree_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) return;
+        // Shift+click on an eye: show only this layer (again: everything back).
+        for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+            if (v is ToggleButton { DataContext: LayerNode eyeNode } tb && tb.Classes.Contains("eye") && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                Vm?.SoloLayer(eyeNode);
+                e.Handled = true;
+                return;
+            }
         // Not when pressing the eye / lock toggles or the name box.
         for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
             if (v is ToggleButton or TextBox) return;

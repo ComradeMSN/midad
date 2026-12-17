@@ -219,7 +219,15 @@ public partial class MainWindowViewModel
             new StrokeSettings(Math.Max(1, (int)LineSize), false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
             session, pts[0].X, pts[0].Y);
         foreach (var p in pts.Skip(1)) stroke.LineTo(p.X, p.Y);
-        _lineCmd = PushEdit(session, "Line");
+        if (LineStyleIndex == 2)
+        {
+            // Pin (per the user): a filled dot at the end, always PinRatio times the line width.
+            var end = pts[^1];
+            _ = new Stroke(Document.Layer,
+                new StrokeSettings(PinDotSize, false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
+                session, end.X, end.Y);
+        }
+        _lineCmd = PushEdit(session, LineStyleIndex == 2 ? "Pin Line" : "Line");
         if (LineStyleIndex == 1) StatusMessage += ". Multi-color dashes arrive in Phase 2, drawn solid for now";
         UpdateLineOverlay(preview: false);
     }
@@ -246,6 +254,10 @@ public partial class MainWindowViewModel
     partial void OnLineSizeChanged(double value) => RefreshPendingLine(resample: false);
     partial void OnLineStyleIndexChanged(int value) => RefreshPendingLine(resample: false);
 
+    /// <summary>Pin dot diameter = 3 x line width (measured from the user's Poland example).</summary>
+    public const double PinRatio = 3;
+    private int PinDotSize => Math.Max(3, (int)Math.Round(Math.Max(1, (int)LineSize) * PinRatio));
+
     /// <summary>Forget the handles; the line stays on the layer.</summary>
     private void DropLineHandles()
     {
@@ -265,6 +277,12 @@ public partial class MainWindowViewModel
             var pts = PaintEngine.CurvePoints(_line, Curvy);
             path = new SKPath();
             path.AddPoly(pts.ToArray(), close: false);
+            if (LineStyleIndex == 2)
+            {
+                // Filled dot preview: rings one line-width apart.
+                var w = Math.Max(1, (int)LineSize);
+                for (var r = w / 2f; r < PinDotSize / 2f; r += w * 0.8f) path.AddCircle(pts[^1].X, pts[^1].Y, r);
+            }
         }
         Overlay = new ToolOverlay
         {
