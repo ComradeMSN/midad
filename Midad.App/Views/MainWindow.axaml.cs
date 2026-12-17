@@ -23,6 +23,12 @@ public partial class MainWindow : Window
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
         LayerTree.AddHandler(PointerPressedEvent, LayerTree_PointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(DoubleTappedEvent, LayerTree_DoubleTapped, RoutingStrategies.Tunnel);
+        // the eye has its own right-click menu (groups), so the row menu must not open there too
+        LayerTree.AddHandler(ContextRequestedEvent, (_, ev) =>
+        {
+            for (var v = ev.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+                if (v is ToggleButton t && t.Classes.Contains("eye")) { ev.Handled = true; return; }
+        }, RoutingStrategies.Tunnel);
         LayerTree.AddHandler(PointerMovedEvent, LayerTree_PointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerReleasedEvent, LayerTree_PointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerCaptureLostEvent, (_, _) => EndLayerDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
@@ -99,6 +105,7 @@ public partial class MainWindow : Window
                 case Key.Z: vm.UndoCommand.Execute(null); e.Handled = true; break;
                 case Key.Y when !shift: vm.RedoCommand.Execute(null); e.Handled = true; break;
                 case Key.O: _ = OpenFile(); e.Handled = true; break;
+                case Key.S when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.StretchToMapCommand.Execute(null); e.Handled = true; break;
                 case Key.S when shift: _ = SaveFileAs(); e.Handled = true; break;
                 case Key.S: _ = SaveFile(); e.Handled = true; break;
                 case Key.E when shift: _ = ExportFile(); e.Handled = true; break;
@@ -106,6 +113,8 @@ public partial class MainWindow : Window
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.Y when shift: vm.CloneEraCommand.Execute(null); e.Handled = true; break;
                 case Key.A when shift: vm.PinAlignCommand.Execute(null); e.Handled = true; break;
+                case Key.F when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.FitToMapCommand.Execute(null); e.Handled = true; break;
+                case Key.C when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.ResizeFromCentre = !vm.ResizeFromCentre; vm.StatusMessage = vm.ResizeFromCentre ? "Resize from the centre: on" : "Resize from the centre: off"; e.Handled = true; break;
                 case Key.Delete when shift: vm.DeleteLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.E when !shift: vm.MergeLayerDownCommand.Execute(null); e.Handled = true; break;
                 case Key.M: vm.MoveOutlineTool(); e.Handled = true; break;
@@ -142,6 +151,7 @@ public partial class MainWindow : Window
             case Key.M: vm.SelectToolByKey("M"); break;
             case Key.T: vm.SelectToolByKey("T"); break;
             case Key.G: vm.SelectToolByKey("G"); break;
+            case Key.P: vm.PinAlignCommand.Execute(null); break;
             case Key.X: vm.SwapColorsCommand.Execute(null); break;
             case >= Key.D1 and <= Key.D9: vm.SwapWithSwatch(e.Key - Key.D1); break;
             case >= Key.NumPad1 and <= Key.NumPad9: vm.SwapWithSwatch(e.Key - Key.NumPad1); break;
@@ -481,6 +491,35 @@ public partial class MainWindow : Window
         (LayerRole.Labels, "Labels"),
     ];
 
+    private void ShowEyeGroupMenu(Control eye, LayerNode n, MainWindowViewModel vm)
+    {
+        var picked = SelectedNodes(n);
+        var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var (g, brush, members) in vm.ExistingGroups().Where(x => x.Group != n.Group))
+        {
+            var item = new MenuItem
+            {
+                Header = $"Add to group {g} ({members})",
+                Icon = new Avalonia.Controls.Shapes.Ellipse { Width = 10, Height = 10, Fill = brush },
+            };
+            item.Click += (_, _) => vm.AddToGroup(picked, g);
+            flyout.Items.Add(item);
+        }
+        var make = new MenuItem { Header = "New group with the Ctrl+clicked layers (one shown at a time)" };
+        make.Click += (_, _) => vm.MakeGroup(picked);
+        flyout.Items.Add(make);
+        if (n.Group != 0)
+        {
+            var leave = new MenuItem { Header = $"Leave group {n.Group}" };
+            leave.Click += (_, _) => vm.LeaveGroup(picked);
+            flyout.Items.Add(leave);
+        }
+        var solo = new MenuItem { Header = "Show only this (Shift+click)" };
+        solo.Click += (_, _) => vm.SoloLayer(n);
+        flyout.Items.Add(solo);
+        flyout.ShowAt(eye);
+    }
+
     /// <summary>Double-click on a layer's type icon: the list of types (per the user).</summary>
     private void LayerIcon_DoubleTapped(object? sender, TappedEventArgs e)
     {
@@ -542,6 +581,15 @@ public partial class MainWindow : Window
                 return;
             }
         }
+        // Right-click on an eye: one-at-a-time groups (per the user: add it to an existing group).
+        if (e.GetCurrentPoint(LayerTree).Properties.IsRightButtonPressed)
+            for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+                if (v is ToggleButton { DataContext: LayerNode eyeNode } eye && eye.Classes.Contains("eye") && Vm is { } gvm)
+                {
+                    ShowEyeGroupMenu(eye, eyeNode, gvm);
+                    e.Handled = true;
+                    return;
+                }
         if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) return;
         // Shift+click on an eye: show only this layer (again: everything back).
         for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())

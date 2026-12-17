@@ -49,6 +49,7 @@ public partial class MainWindowViewModel
 
     private MoveState? _move;
     private DragKind _moveDrag;
+    public bool HideTint => _move != null;
     private bool _outlineDragging;
     private double _moveStartX, _moveStartY;
     private SKPoint _startCentre, _anchor;
@@ -97,6 +98,36 @@ public partial class MainWindowViewModel
         // the handle's direction on screen, after rotation
         var a = (Math.Atan2(HandleDirs[h].hy, HandleDirs[h].hx) * 180 / Math.PI + _move.Angle + 360) % 180;
         return a < 22.5 || a >= 157.5 ? "we" : a < 67.5 ? "nwse" : a < 112.5 ? "ns" : "nesw";
+    }
+
+    /// <summary>Resize handles keep the centre fixed (Alt while dragging does the same).</summary>
+    [ObservableProperty] private bool _resizeFromCentre;
+
+    /// <summary>Ctrl+Alt+F: the picked-up image as big as fits the map, keeping its shape.</summary>
+    [RelayCommand] private void FitToMap() => PlaceOnMap(stretch: false);
+
+    /// <summary>Ctrl+Alt+S: the picked-up image stretched to cover the whole map exactly.</summary>
+    [RelayCommand] private void StretchToMap() => PlaceOnMap(stretch: true);
+
+    private void PlaceOnMap(bool stretch)
+    {
+        if (LayerLocked()) return;
+        if (SelectedTool.Kind != ToolKind.Move) { MoveModeIndex = 0; SelectedTool = Tools.First(t => t.Kind == ToolKind.Move); }
+        MoveModeIndex = 0;
+        if (!LiftForMove()) return;
+        var m = _move!;
+        BeginStep(m);
+        float W = DocWidth, H = DocHeight;
+        if (stretch) { m.Sx = W / m.Rect.Width; m.Sy = H / m.Rect.Height; }
+        else { var k = Math.Min(W / m.Rect.Width, H / m.Rect.Height); m.Sx = m.Sy = k; }
+        m.Angle = 0;
+        m.Centre = new SKPoint(W / 2, H / 2);
+        if (m.Plain) ApplyPlain(m, outline: true); else ApplyTransformed(m);
+        var step = _stepSession!;
+        _stepSession = null;
+        m.Session.Also = null;
+        UpdateMoveOverlay();
+        PushMoveStep(m, step, _stepSelBefore, _stepParams, stretch ? "Stretch to Map" : "Fit to Map");
     }
 
     /// <summary>Ctrl+M: Move tool, moving only the selection outline (M = the pixels).</summary>
@@ -161,6 +192,7 @@ public partial class MainWindowViewModel
             var opposite = (_handle + 4) % 8;
             _anchor = HandlePoints(m)[opposite];
         }
+        BeginStep(m);
         if (_moveDrag != DragKind.Move || !m.Plain) BeginPreview(m);
         UpdateMoveOverlay();
         if (fresh) StatusMessage = "Drag to move, drag the handles to resize (Shift keeps the shape), drag outside the box to rotate. Enter when done";
@@ -189,6 +221,23 @@ public partial class MainWindowViewModel
                 var (hx, hy) = HandleDirs[_handle];
                 var rad = m.Angle * MathF.PI / 180;
                 float cos = MathF.Cos(rad), sin = MathF.Sin(rad);
+                if (ResizeFromCentre || Modifiers.HasFlag(KeyModifiers.Alt))
+                {
+                    // the centre stays put, both sides move (button on the bar, or hold Alt)
+                    float ux = (float)x - _startCentre.X, uy = (float)y - _startCentre.Y;
+                    float cx0 = ux * cos + uy * sin, cy0 = -ux * sin + uy * cos;
+                    var w0c = m.Rect.Width * _startSx; var h0c = m.Rect.Height * _startSy;
+                    var wc = hx != 0 ? Math.Max(1, 2 * cx0 * hx) : w0c;
+                    var hc = hy != 0 ? Math.Max(1, 2 * cy0 * hy) : h0c;
+                    if (shift)
+                    {
+                        var kc = hx != 0 && hy != 0 ? Math.Max(wc / w0c, hc / h0c) : hx != 0 ? wc / w0c : hc / h0c;
+                        wc = w0c * kc; hc = h0c * kc;
+                    }
+                    m.Sx = wc / m.Rect.Width; m.Sy = hc / m.Rect.Height;
+                    m.Centre = _startCentre;
+                    break;
+                }
                 // the pointer relative to the fixed opposite handle, in the box's own (unturned) axes
                 float vx = (float)x - _anchor.X, vy = (float)y - _anchor.Y;
                 float lx = vx * cos + vy * sin, ly = -vx * sin + vy * cos;
@@ -241,17 +290,57 @@ public partial class MainWindowViewModel
         else if (changed || m.Preview != null) ApplyTransformed(m);
         EndPreview(m);
         UpdateMoveOverlay();
-        if (!changed && m.Cmd == null) { CanvasInvalidated?.Invoke(); return; } // a click only shows the handles
-        var pixels = m.Session.Commit(m.Name);
-        var parts = new List<IUndoCommand>();
-        if (pixels != null) parts.Add(pixels);
-        if (_selection != m.SelBefore) parts.Add(new SelectionCommand(m.Name, m.SelBefore, _selection, ApplySelection));
-        if (parts.Count == 0) return;
-        var cmd = new CompositeCommand(m.Name, parts);
-        if (m.Cmd != null && Document.History.Last == m.Cmd) Document.History.ReplaceLast(m.Cmd, cmd);
-        else Document.History.Push(cmd);
-        m.Cmd = cmd;
-        AfterEdit($"{m.Name}: {m.Rect.Width * m.Sx:0} x {m.Rect.Height * m.Sy:0} px, {m.Angle:0.#}°, moved {m.DX}, {m.DY}. Enter when done");
+        var step = _stepSession;
+        _stepSession = null;
+        m.Session.Also = null;
+        if (!changed || step == null) { CanvasInvalidated?.Invoke(); return; } // a click only shows the handles
+        PushMoveStep(m, step, _stepSelBefore, _stepParams, m.Name);
+    }
+
+    // ---------------- One undo step per drag (per the user: undo keeps the image picked up) ----------------
+
+    private TileEditSession? _stepSession;
+    private SelectionMask? _stepSelBefore;
+    private (SKPoint C, float Sx, float Sy, float A) _stepParams;
+
+    /// <summary>Starts recording one drag: every tile the move touches is saved as it is now.</summary>
+    private void BeginStep(MoveState m)
+    {
+        _stepSession = new TileEditSession(m.Layer);
+        foreach (var (tx, ty) in m.Session.Touched) _stepSession.Touch(tx, ty);
+        m.Session.Also = _stepSession;
+        _stepSelBefore = _selection;
+        _stepParams = (m.Centre, m.Sx, m.Sy, m.Angle);
+    }
+
+    private void PushMoveStep(MoveState m, TileEditSession step, SelectionMask? selBefore, (SKPoint C, float Sx, float Sy, float A) before, string name)
+    {
+        var pixels = step.Commit(name);
+        var after = (m.Centre, m.Sx, m.Sy, m.Angle);
+        var selAfter = _selection;
+        if (pixels == null && selAfter == selBefore && after == before) return;
+        Document.History.Push(new MoveStepCommand(name, pixels,
+            () => RestoreMoveStep(m, before, selBefore),
+            () => RestoreMoveStep(m, after, selAfter)));
+        AfterEdit($"{name}: {m.Rect.Width * m.Sx:0} x {m.Rect.Height * m.Sy:0} px, {m.Angle:0.#}°, moved {m.DX}, {m.DY}. Enter when done");
+    }
+
+    /// <summary>After an undo / redo of a move step: the same image stays picked up at that step's place.</summary>
+    private void RestoreMoveStep(MoveState m, (SKPoint C, float Sx, float Sy, float A) p, SelectionMask? sel)
+    {
+        if (_move != null && _move != m) FinishMove();
+        _move = m;
+        (m.Centre, m.Sx, m.Sy, m.Angle) = p;
+        ApplySelection(sel);
+        UpdateMoveOverlay();
+        CanvasInvalidated?.Invoke();
+    }
+
+    /// <summary>Undo / redo of a move step: other pending things end, the floating image stays.</summary>
+    private void KeepMoveDrop()
+    {
+        CommitLive();
+        if (_line != null) DropLineHandles();
     }
 
     /// <summary>The layer as it was before the move, with the lifted pixels taken out.</summary>
@@ -416,4 +505,12 @@ public partial class MainWindowViewModel
         UpdateMoveOverlay();
         AfterEdit("Pasted: drag to place it, drag the handles to resize (Shift keeps the shape), outside to rotate. Enter when done");
     }
+}
+
+/// <summary>One drag of the Move tool: pixels plus where the floating image was / is.</summary>
+public sealed class MoveStepCommand(string name, TileDiffCommand? pixels, Action undo, Action redo) : IUndoCommand
+{
+    public string Name { get; } = name;
+    public void Undo() { pixels?.Undo(); undo(); }
+    public void Redo() { pixels?.Redo(); redo(); }
 }

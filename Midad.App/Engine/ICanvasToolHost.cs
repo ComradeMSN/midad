@@ -60,6 +60,9 @@ public interface ICanvasToolHost
 
     ToolOverlay? Overlay { get; }
 
+    /// <summary>No blue tint over the selection (a picked-up / pasted image shows as it is, per the user).</summary>
+    bool HideTint { get; }
+
     /// <summary>Screen pixels per map pixel, set by the canvas (used for handle hit-testing).</summary>
     double ViewScale { get; set; }
 

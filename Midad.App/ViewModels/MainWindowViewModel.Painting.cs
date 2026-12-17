@@ -166,7 +166,9 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (_stroke != null || IsBusy) return;
         // A lasso being drawn goes away on its own; the line just drawn is the last undo step.
         if (CancelLassoInProgress()) return;
-        DropPending();
+        if (_pin != null) { PinUndo(); return; }
+        // undoing a move / resize keeps the image picked up, with its handles (per the user)
+        if (Document.History.Last is MoveStepCommand) KeepMoveDrop(); else DropPending();
         var cmd = Document.History.Undo();
         AfterEdit(cmd == null ? "Nothing to undo" : $"Undo: {cmd.Name}");
     }
@@ -175,7 +177,8 @@ public partial class MainWindowViewModel : ICanvasToolHost
     private void Redo()
     {
         if (_stroke != null || IsBusy) return;
-        DropPending();
+        if (_pin != null) return;
+        if (Document.History.NextRedo is MoveStepCommand) KeepMoveDrop(); else DropPending();
         var cmd = Document.History.Redo();
         AfterEdit(cmd == null ? "Nothing to redo" : $"Redo: {cmd.Name}");
     }

@@ -14,8 +14,12 @@ public sealed class TileEditSession(TileBuffer buffer)
     /// <summary>Snapshot the tile if this is the first time the edit touches it.</summary>
     public void Touch(int tx, int ty)
     {
+        Also?.Touch(tx, ty);
         if (!_before.ContainsKey((tx, ty))) _before[(tx, ty)] = Buffer.CopyTileBytes(tx, ty);
     }
+
+    /// <summary>A second session that records the same tiles (one undo step of a longer edit, like a move).</summary>
+    public TileEditSession? Also { get; set; }
 
     /// <summary>Original bytes of a touched tile (null when the tile did not exist before).</summary>
     public byte[]? Before(int tx, int ty) => _before.TryGetValue((tx, ty), out var b) ? b : null;
@@ -78,6 +82,7 @@ public sealed class UndoHistory
 
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
+    public IUndoCommand? NextRedo => _redo.TryPeek(out var c) ? c : null;
 
     /// <summary>The step Ctrl+Z would undo next.</summary>
     public IUndoCommand? Last => _undo.Last?.Value;

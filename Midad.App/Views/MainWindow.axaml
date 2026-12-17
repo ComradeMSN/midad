@@ -296,6 +296,12 @@
                 <RadioButton Classes="seg" GroupName="movemode" Padding="6,0" Content="Selection" ToolTip.Tip="Move Selection: drag only the outline, the pixels stay. Press M again to switch." IsChecked="{Binding MoveModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
               </StackPanel>
               </Border>
+              <ToggleButton Classes="flat" Width="NaN" Padding="6,0" Height="22" Margin="6,0,0,0" Content="From Centre" IsChecked="{Binding ResizeFromCentre}"
+                            ToolTip.Tip="Resize from the centre: the middle of the image stays put while you drag a handle (Ctrl+Alt+C; or hold Alt while dragging)" />
+              <Button Classes="flat" Width="NaN" Padding="6,0" Height="22" Content="Fit to Map" Command="{Binding FitToMapCommand}"
+                      ToolTip.Tip="Fit to Map (Ctrl+Alt+F): as big as fits the map, keeping its shape, centred" />
+              <Button Classes="flat" Width="NaN" Padding="6,0" Height="22" Content="Stretch to Map" Command="{Binding StretchToMapCommand}"
+                      ToolTip.Tip="Stretch to Map (Ctrl+Alt+S): covers the whole map exactly (the shape may change)" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowSampling}" ToolTip.Tip="How moved or scaled pixels are resampled (Move tool, later step).">
               <TextBlock Classes="lbl" Text="Sampling" />

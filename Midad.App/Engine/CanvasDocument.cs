@@ -113,20 +113,29 @@ public sealed class CanvasDocument : IDisposable
 
     public IEnumerable<LayerNode> RasterLayers() => AllNodes().Where(n => n.Pixels != null);
 
+    public static bool IsOnTopRole(LayerRole r) => r is LayerRole.Flags or LayerRole.Labels or LayerRole.Cities;
+
     /// <summary>Raster layers in drawing order (bottom first), with their effective opacity; hidden ones included.</summary>
     public List<(LayerNode Node, double Opacity, bool Visible)> DrawOrder()
     {
         var result = new List<(LayerNode, double, bool)>();
+        // Flags, labels and city marks sit on top of everything, Topography included (per the user):
+        // they are drawn after the Global Stack, in their own order.
+        var onTop = new List<(LayerNode, double, bool)>();
+        var deferTop = false;
         void Add(LayerNode n, double parentOpacity, bool parentVisible)
         {
             var op = parentOpacity * n.Opacity / 100.0;
             var vis = parentVisible && n.IsVisible;
-            if (n.Pixels != null) result.Add((n, op, vis));
+            if (n.Pixels != null) (deferTop && IsOnTopRole(n.Role) ? onTop : result).Add((n, op, vis));
             for (var i = n.Children.Count - 1; i >= 0; i--) Add(n.Children[i], op, vis);
         }
         for (var i = Globals.Count - 1; i >= 0; i--) if (Globals[i].Role == LayerRole.Base) Add(Globals[i], 1, true);
+        deferTop = true;
         for (var i = Eras.Count - 1; i >= 0; i--) Add(Eras[i], 1, true);
+        deferTop = false;
         for (var i = Globals.Count - 1; i >= 0; i--) if (Globals[i].Role != LayerRole.Base) Add(Globals[i], 1, true);
+        result.AddRange(onTop);
         return result;
     }
 

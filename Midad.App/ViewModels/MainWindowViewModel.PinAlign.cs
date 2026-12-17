@@ -68,7 +68,7 @@ public partial class MainWindowViewModel
             3 => "3 pins: also stretched. Add more if another projection makes it bend, or press Enter",
             _ => $"{n} pins: bent to fit every pin. Add more where it is still off, or press Enter",
         };
-        return $"Pin Alignment: {what}. Right-click removes the last pin, drag a green pin to adjust, Esc cancels";
+        return $"Pin Alignment: {what}. Right-click or Ctrl+Z takes back the last pin, drag a green pin to adjust, Esc cancels";
     }
 
     private void Refit()
@@ -137,6 +137,17 @@ public partial class MainWindowViewModel
             p.Pending = null;
             Refit();
         }
+        StatusMessage = PinHint();
+    }
+
+    /// <summary>Ctrl+Z while pinning: takes back one pin (per the user).</summary>
+    private void PinUndo()
+    {
+        var p = _pin!;
+        if (p.Pending != null) p.Pending = null;
+        else if (p.Map.Count > 0) { p.Ref.RemoveAt(p.Ref.Count - 1); p.Map.RemoveAt(p.Map.Count - 1); }
+        else { StatusMessage = "No pins to take back (Esc leaves Pin Alignment)"; return; }
+        Refit();
         StatusMessage = PinHint();
     }
 

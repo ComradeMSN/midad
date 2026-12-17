@@ -557,6 +557,32 @@ public partial class MainWindowViewModel
         AfterEdit($"Group {g}: {layers.Count} layers, one shown at a time");
     }
 
+    /// <summary>The one-at-a-time groups in the map: number, colour and member names (for the eye's right-click menu).</summary>
+    public List<(int Group, IBrush Brush, string Members)> ExistingGroups() =>
+        Document.AllNodes().Where(n => n.Group != 0).GroupBy(n => n.Group).OrderBy(g => g.Key)
+            .Select(g => (g.Key, g.First().GroupBrush, string.Join(", ", g.Select(n => n.Name).Take(4)) + (g.Count() > 4 ? ", ..." : ""))).ToList();
+
+    /// <summary>Right-click an eye: put the layer (and any Ctrl+clicked ones) into an existing group. One undo step.</summary>
+    public void AddToGroup(IReadOnlyList<LayerNode> nodes, int group)
+    {
+        var layers = nodes.Where(n => n.Group != group).Distinct().ToList();
+        if (layers.Count == 0) return;
+        var before = layers.Select(l => (l, l.Group, l.IsVisible)).ToList();
+        var othersShown = Document.AllNodes().Any(n => n.Group == group && n.IsVisible && !layers.Contains(n));
+        void Apply()
+        {
+            foreach (var l in layers) l.Group = group;
+            // still one at a time: a newcomer stays hidden when another of the group is shown
+            if (othersShown) foreach (var l in layers) l.IsVisible = false;
+            else { var keep = layers.FirstOrDefault(l => l.IsVisible) ?? layers[0]; foreach (var l in layers) l.IsVisible = l == keep; }
+        }
+        Apply();
+        Document.History.Push(new LayerCommand("Add to Group",
+            () => { foreach (var (l, grp, vis) in before) { l.Group = grp; l.IsVisible = vis; } },
+            Apply));
+        AfterEdit($"Added to group {group}: one shown at a time");
+    }
+
     public void LeaveGroup(IReadOnlyList<LayerNode> nodes)
     {
         var layers = nodes.Where(n => n.Group != 0).Distinct().ToList();
@@ -625,14 +651,35 @@ public partial class MainWindowViewModel
             var main = era.Children.LastOrDefault(c => c.Pixels != null);
             if (main?.Thumbnail != null && era.Thumbnail != main.Thumbnail) era.Thumbnail = main.Thumbnail;
         }
+        // A folder shows all its shown layers together (per the user: it was empty).
+        foreach (var folder in Document.AllNodes().Where(n => n.IsFolder).ToList())
+        {
+            var kids = Descendants(folder).Where(n => n.Pixels != null && n.IsVisible).Reverse().ToList();
+            var stamp = kids.Aggregate(17, (h, k) => HashCode.Combine(h, k.Pixels!.Version, k.Pixels.GetHashCode()));
+            if (folder.ThumbVersion == stamp && folder.Thumbnail != null) continue;
+            folder.ThumbVersion = stamp;
+            folder.Thumbnail = kids.Count == 0 ? null : DrawThumbnail(kids.Select(k => k.Pixels!).ToList());
+        }
         OnPropertyChanged(nameof(MemoryText));
     }
+
+    private static IEnumerable<LayerNode> Descendants(LayerNode n)
+    {
+        foreach (var c in n.Children)
+        {
+            yield return c;
+            foreach (var d in Descendants(c)) yield return d;
+        }
+    }
+
+    private static Bitmap DrawThumbnail(TileBuffer px) => DrawThumbnail([px]);
 
     // Big enough for the hover preview; the row shows it scaled down.
     private const int ThumbW = 240, ThumbH = 160;
 
-    private static Bitmap DrawThumbnail(TileBuffer px)
+    private static Bitmap DrawThumbnail(IReadOnlyList<TileBuffer> layers)
     {
+        var px = layers[0];
         var k = Math.Min((double)ThumbW / px.Width, (double)ThumbH / px.Height);
         int w = Math.Max(1, (int)Math.Round(px.Width * k)), h = Math.Max(1, (int)Math.Round(px.Height * k));
         var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
@@ -644,8 +691,9 @@ public partial class MainWindowViewModel
             c.Clear(SKColors.Transparent);
             const int T = TileBuffer.TileSize;
             var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
-            foreach (var (tx, ty) in px.Keys())
-                px.DrawTileUncached(c, tx, ty, SKRect.Create((float)(tx * T * k), (float)(ty * T * k), (float)(T * k), (float)(T * k)), sampling);
+            foreach (var layer in layers) // bottom first
+            foreach (var (tx, ty) in layer.Keys())
+                layer.DrawTileUncached(c, tx, ty, SKRect.Create((float)(tx * T * k), (float)(ty * T * k), (float)(T * k), (float)(T * k)), sampling);
             c.Flush();
         }
         return wb;

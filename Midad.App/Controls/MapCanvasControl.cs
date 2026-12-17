@@ -373,7 +373,7 @@ public class MapCanvasControl : Control
         if (ToolHost is { } h) h.ViewScale = Scale;
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ViewChanged?.Invoke(), Avalonia.Threading.DispatcherPriority.Background);
         context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline,
-            ToolHost?.SelectionOutline, ToolHost?.Selection, _tint, ToolHost?.Overlay, _antPhase, n => Volatile.Write(ref _antPointsDrawn, n)));
+            ToolHost?.SelectionOutline, ToolHost?.HideTint == true ? null : ToolHost?.Selection, _tint, ToolHost?.Overlay, _antPhase, n => Volatile.Write(ref _antPointsDrawn, n)));
     }
 
     private sealed class MapDrawOp(Rect bounds, CanvasDocument? doc, Point offset, double scale, Point? cursor, CursorOutline? outline,
