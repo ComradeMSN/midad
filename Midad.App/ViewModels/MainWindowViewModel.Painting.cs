@@ -35,6 +35,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         base.OnPropertyChanged(e);
         if (e.PropertyName != null && OutlineProps.Contains(e.PropertyName)) CanvasInvalidated?.Invoke();
+        if (_live != null && e.PropertyName != null && LiveProps.Contains(e.PropertyName)) RequestLiveUpdate();
     }
 
     partial void OnSelectedToolChanged(ToolItem? oldValue, ToolItem newValue)
@@ -67,10 +68,10 @@ public partial class MainWindowViewModel : ICanvasToolHost
                 Pick(x, y, rightButton, SwitchBack);
                 break;
             case ToolKind.Bucket:
-                BucketClick(x, y, rightButton, modifiers);
+                LiveClick(x, y, rightButton, modifiers);
                 break;
             case ToolKind.Wand:
-                if (!rightButton) WandClick(x, y, modifiers);
+                if (!rightButton) LiveClick(x, y, false, modifiers);
                 break;
             case ToolKind.Lasso:
                 LassoDown(x, y, rightButton, modifiers);
@@ -88,6 +89,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (SelectedTool.Kind == ToolKind.Lasso) { LassoDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
+        if (_liveDragging) { LiveDrag(x, y); return; }
         if (_stroke == null) return;
         _stroke.LineTo(x, y);
         CanvasInvalidated?.Invoke();
@@ -97,6 +99,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (SelectedTool.Kind == ToolKind.Lasso && LassoTypeIndex == 0) { FinishLasso(); return; }
         if (SelectedTool.Kind == ToolKind.Line) { LineUp(); return; }
+        if (_liveDragging) { LiveDragEnd(); return; }
         if (_session == null) return;
         var cmd = _session.Commit(_strokeName);
         if (cmd != null) Document.History.Push(cmd);

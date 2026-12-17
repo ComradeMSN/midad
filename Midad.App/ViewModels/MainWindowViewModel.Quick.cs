@@ -57,6 +57,7 @@ public partial class MainWindowViewModel
     /// </summary>
     public void EnterPressed()
     {
+        if (_live != null) { CommitLive(); StatusMessage = "Done"; return; }
         if (_lasso != null || _line != null) { CommitPending(); return; }
         if (SelectedTool.Kind != ToolKind.Lasso) return;
         var back = _previousTool is { Kind: not ToolKind.Lasso } p ? p : Tools[0];

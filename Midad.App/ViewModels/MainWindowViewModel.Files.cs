@@ -101,6 +101,7 @@ public partial class MainWindowViewModel
     private void ReplaceDocument(CanvasDocument doc)
     {
         var old = Document;
+        _live = null;
         _line = null;
         _lineCmd = null;
         _lasso = null;

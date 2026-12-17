@@ -6,6 +6,7 @@
         x:Class="Midad.Views.MainWindow"
         x:CompileBindings="False"
         Title="Midad"
+        Icon="avares://Midad/Assets/midad.ico"
         Width="1440" Height="880" MinWidth="1000" MinHeight="600"
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
         Background="{StaticResource PanelBrush}">

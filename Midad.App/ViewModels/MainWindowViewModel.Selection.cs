@@ -61,16 +61,18 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void Deselect()
     {
+        CommitLive();
         if (_selection != null) SetSelection(null, name: "Deselect");
     }
 
     [RelayCommand]
-    private void SelectAll() => SetSelection(SelectionMask.All(DocWidth, DocHeight), "Selected everything", "Select All");
+    private void SelectAll() { CommitLive(); SetSelection(SelectionMask.All(DocWidth, DocHeight), "Selected everything", "Select All"); }
 
     /// <summary>Delete key: erase what is inside the selection (undoable).</summary>
     [RelayCommand]
     private void EraseSelection()
     {
+        CommitLive();
         if (_selection == null) { StatusMessage = "Nothing selected"; return; }
         if (IsBusy) return;
         if (LayerLocked()) return;
@@ -92,71 +94,6 @@ public partial class MainWindowViewModel
         if (cmd != null) Document.History.Push(cmd);
         AfterEdit(cmd == null ? "Nothing changed" : $"{name} ({cmd.TileCount} tile{(cmd.TileCount == 1 ? "" : "s")})");
         return cmd;
-    }
-
-    // ---------------- Magic Wand ----------------
-
-    // Wand and bucket run off the UI thread (a country-sized region on a 16K map takes a moment),
-    // with the app marked busy so nothing paints the layer meanwhile.
-
-    private async void WandClick(double x, double y, KeyModifiers mods)
-    {
-        var global = mods.HasFlag(KeyModifiers.Shift) || !Contiguous;
-        var mode = ModeFor(mods);
-        var current = _selection;
-        var layer = Document.Layer;
-        int px = (int)Math.Floor(x), py = (int)Math.Floor(y);
-        double tol = Tolerance; var gap = (int)GapJump;
-        IsBusy = true;
-        StatusMessage = "Selecting...";
-        try
-        {
-            var sw = Stopwatch.StartNew();
-            var (combined, count) = await Task.Run(() =>
-            {
-                var found = FloodFill.Find(layer, px, py, tol, !global, gap, lockBorders: false);
-                var c = SelectionMask.Combine(current, found, mode);
-                if (!c.IsEmpty) OutlinesFor(c);
-                return (c, found.CountPixels());
-            });
-            if (layer != Document.Layer) return; // another map was opened meanwhile
-            SetSelection(combined, $"Magic Wand ({(global ? "global" : "contiguous")}, {mode}): {count:N0} pixels in {sw.ElapsedMilliseconds} ms", "Magic Wand");
-        }
-        catch (Exception ex) { StatusMessage = $"Magic Wand failed: {ex.Message}"; }
-        finally { IsBusy = false; }
-    }
-
-    // ---------------- Paint Bucket ----------------
-
-    private async void BucketClick(double x, double y, bool secondary, KeyModifiers mods)
-    {
-        if (LayerLocked()) return;
-        var global = mods.HasFlag(KeyModifiers.Shift) || !Contiguous;
-        var color = ToSk(secondary ? SecondaryColor : PrimaryColor);
-        var layer = Document.Layer;
-        var clip = _selection;
-        int px = (int)Math.Floor(x), py = (int)Math.Floor(y);
-        double tol = Tolerance, opacity = ToolOpacity / 100.0; var gap = (int)GapJump; var lockB = BorderLock;
-        IsBusy = true;
-        StatusMessage = "Filling...";
-        try
-        {
-            var sw = Stopwatch.StartNew();
-            var session = await Task.Run(() =>
-            {
-                var region = FloodFill.Find(layer, px, py, tol, !global, gap, lockB);
-                if (clip != null) region = SelectionMask.Combine(clip, region, SelectionMode.Intersect);
-                if (region.IsEmpty) return null;
-                var sess = new TileEditSession(layer);
-                PaintEngine.FillMask(layer, region, color, opacity, erase: false, sess);
-                return sess;
-            });
-            if (session == null) { StatusMessage = "Nothing to fill there"; return; }
-            PushEdit(session, global ? "Global Fill" : "Fill");
-            StatusMessage += $" in {sw.ElapsedMilliseconds} ms" + (PatternIndex == 1 ? ". Stripes arrive in Phase 2, filled solid for now" : "");
-        }
-        catch (Exception ex) { StatusMessage = $"Fill failed: {ex.Message}"; }
-        finally { IsBusy = false; }
     }
 
     // ---------------- Lasso ----------------
@@ -347,6 +284,7 @@ public partial class MainWindowViewModel
     /// <summary>Escape: drop the lasso being drawn, or remove the line just drawn.</summary>
     public void CancelPending()
     {
+        if (_live != null) { CancelLive(); return; }
         if (_lasso != null)
         {
             _lasso = null;
@@ -365,6 +303,7 @@ public partial class MainWindowViewModel
     /// <summary>Before undo / redo: the line handles go away (the line itself is a normal undo step).</summary>
     private void DropPending()
     {
+        CommitLive();
         if (_line != null) DropLineHandles();
     }
 
@@ -379,6 +318,7 @@ public partial class MainWindowViewModel
     /// <summary>Called when the tool changes.</summary>
     private void OnToolSwitchedAway()
     {
+        CommitLive();
         if (_line != null) DropLineHandles();
         if (_lasso != null) { _lasso = null; Overlay = null; CanvasInvalidated?.Invoke(); }
     }
