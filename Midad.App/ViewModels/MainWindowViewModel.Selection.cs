@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Input;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
 using Midad.Engine;
 using Midad.Models;
@@ -215,10 +216,14 @@ public partial class MainWindowViewModel
         var pts = PaintEngine.CurvePoints(_line, Curvy);
         var color = _lineSecondary ? SecondaryColor : PrimaryColor;
         var session = new TileEditSession(Document.Layer);
-        var stroke = new Stroke(Document.Layer,
-            new StrokeSettings(Math.Max(1, (int)LineSize), false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
-            session, pts[0].X, pts[0].Y);
-        foreach (var p in pts.Skip(1)) stroke.LineTo(p.X, p.Y);
+        if (LineStyleIndex == 1) DrawDashes(pts, session, ToSk(color));
+        else
+        {
+            var stroke = new Stroke(Document.Layer,
+                new StrokeSettings(Math.Max(1, (int)LineSize), false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
+                session, pts[0].X, pts[0].Y);
+            foreach (var p in pts.Skip(1)) stroke.LineTo(p.X, p.Y);
+        }
         if (LineStyleIndex == 2)
         {
             // Pin (per the user): starts with a filled dot, always PinRatio times the line width.
@@ -227,10 +232,61 @@ public partial class MainWindowViewModel
                 new StrokeSettings(PinDotSize, false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
                 session, end.X, end.Y);
         }
-        _lineCmd = PushEdit(session, LineStyleIndex == 2 ? "Pin Line" : "Line");
-        if (LineStyleIndex == 1) StatusMessage += ". Multi-color dashes arrive in Phase 2, drawn solid for now";
+        _lineCmd = PushEdit(session, LineStyleIndex == 2 ? "Pin Line" : LineStyleIndex == 1 ? "Dashed Line" : "Line");
         UpdateLineOverlay(preview: false);
     }
+
+    /// <summary>
+    /// Multi-colour dashed line (spec 6.3): dashes of Dash px take the line colour, then colour 2 and 3
+    /// in turn, with Gap px between them (0 = the colours touch, like a disputed border).
+    /// </summary>
+    private void DrawDashes(List<SKPoint> pts, TileEditSession session, SKColor c1)
+    {
+        var colors = new List<SKColor> { c1 };
+        if (DashColorsIndex >= 1) colors.Add(ToSk(DashColor2));
+        if (DashColorsIndex >= 2) colors.Add(ToSk(DashColor3));
+        var w = Math.Max(1, (int)LineSize);
+        float dash = Math.Max(1, DashLength), gap = Math.Max(0, DashGap);
+        // round brush ends reach w/2 past a dash: trim them so a gap really shows as wide as asked
+        var trim = gap > 0 ? w / 2f : 0;
+        var cum = new List<float> { 0 };
+        for (var i = 1; i < pts.Count; i++) cum.Add(cum[^1] + SKPoint.Distance(pts[i - 1], pts[i]));
+        var total = cum[^1];
+        SKPoint At(float s)
+        {
+            var i = cum.BinarySearch(s);
+            if (i >= 0) return pts[i];
+            i = ~i;
+            if (i <= 0) return pts[0];
+            if (i >= pts.Count) return pts[^1];
+            var f = (s - cum[i - 1]) / Math.Max(1e-6f, cum[i] - cum[i - 1]);
+            return new SKPoint(pts[i - 1].X + (pts[i].X - pts[i - 1].X) * f, pts[i - 1].Y + (pts[i].Y - pts[i - 1].Y) * f);
+        }
+        var k = 0;
+        for (var s = 0f; s < total; s += dash + gap, k++)
+        {
+            float a = s + trim, b = Math.Min(total, s + dash) - trim;
+            if (b < a) a = b = (s + Math.Min(total, s + dash)) / 2;
+            var settings = new StrokeSettings(w, false, ToolOpacity / 100.0, HardEdge, BorderLock, colors[k % colors.Count], false, Clip);
+            var p0 = At(a);
+            var st = new Stroke(Document.Layer, settings, session, p0.X, p0.Y);
+            for (var i = 0; i < pts.Count; i++)
+                if (cum[i] > a && cum[i] < b) st.LineTo(pts[i].X, pts[i].Y);
+            var p1 = At(b);
+            st.LineTo(p1.X, p1.Y);
+        }
+    }
+
+    partial void OnDashLengthChanged(int value) => RefreshPendingLine(resample: false);
+    partial void OnDashGapChanged(int value) => RefreshPendingLine(resample: false);
+    partial void OnDashColorsIndexChanged(int value) => RefreshPendingLine(resample: false);
+    partial void OnDashColor2Changed(Color value) { OnPropertyChanged(nameof(DashColor2Brush)); RefreshPendingLine(resample: false); }
+    partial void OnDashColor3Changed(Color value) { OnPropertyChanged(nameof(DashColor3Brush)); RefreshPendingLine(resample: false); }
+    public IBrush DashColor2Brush => new SolidColorBrush(DashColor2);
+    public IBrush DashColor3Brush => new SolidColorBrush(DashColor3);
+    public bool ShowDashOptions => ShowLineStyle && LineStyleIndex == 1;
+    [RelayCommand] private void DashColor2FromPrimary() { DashColor2 = PrimaryColor; if (DashColorsIndex < 1) DashColorsIndex = 1; }
+    [RelayCommand] private void DashColor3FromPrimary() { DashColor3 = PrimaryColor; DashColorsIndex = 2; }
 
     /// <summary>Takes the line just drawn back off the layer (only if it is still the last step).</summary>
     private void TakeLineOff()
@@ -252,7 +308,7 @@ public partial class MainWindowViewModel
     partial void OnLineJointsChanged(double value) => RefreshPendingLine(resample: true);
     partial void OnLineTypeIndexChanged(int value) => RefreshPendingLine(resample: false);
     partial void OnLineSizeChanged(double value) { RefreshPendingLine(resample: false); Document.Settings.LineSize = value; }
-    partial void OnLineStyleIndexChanged(int value) => RefreshPendingLine(resample: false);
+    partial void OnLineStyleIndexChanged(int value) { OnPropertyChanged(nameof(ShowDashOptions)); RefreshPendingLine(resample: false); }
 
     /// <summary>Pin dot diameter = 25 / 9 of the line width (the user's example: 9 px line, 25 px dot).</summary>
     public const double PinRatio = 25.0 / 9.0;

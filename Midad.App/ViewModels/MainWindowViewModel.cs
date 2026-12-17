@@ -73,6 +73,7 @@ public partial class MainWindowViewModel : ViewModelBase
         foreach (var t in Tools) t.IsSelected = t == value;
         foreach (var name in AllOptionNames) OnPropertyChanged("Show" + name);
         OnPropertyChanged(nameof(ShowStripeOptions));
+        OnPropertyChanged(nameof(ShowDashOptions));
         OnPropertyChanged(nameof(SizeMax));
         OnPropertyChanged(nameof(ActiveSize));
         StatusMessage = $"{value.Name} tool";
@@ -127,6 +128,11 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private int _lineTypeIndex; // 0 = Curvy, 1 = Sharp
     [ObservableProperty] private double _lineJoints = 3;
     [ObservableProperty] private int _lineStyleIndex;
+    [ObservableProperty] private int _dashLength = 18;
+    [ObservableProperty] private int _dashGap;
+    [ObservableProperty] private int _dashColorsIndex = 1;
+    [ObservableProperty] private Color _dashColor2 = Color.Parse("#00A651");
+    [ObservableProperty] private Color _dashColor3 = Color.Parse("#000000");
     [ObservableProperty] private int _samplingIndex;
     [ObservableProperty] private bool _lockAspect = true;
     [ObservableProperty] private int _textPathIndex;

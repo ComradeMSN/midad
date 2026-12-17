@@ -303,9 +303,26 @@
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Solid line." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Path Classes="icon" Data="{x:Static m:Icons.LineSolid}" /></RadioButton>
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Pin: a line that ends in a round dot (3 times the line width), to point from a flag or label to a place. The dot goes where you start dragging; 9 px line = 25 px dot."
                              IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.LinePin}" /><Path Classes="iconfill" Data="{x:Static m:Icons.LinePinDot}" /></Grid></RadioButton>
-                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (not built yet; drawn solid for now)." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (disputed borders): dashes of the line colour, then colour 2 and 3, with an optional gap." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
               </StackPanel>
               </Border>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowDashOptions}" Spacing="3">
+              <TextBlock Classes="lbl" Text="Dash" />
+              <c:NumericStepper Width="50" Minimum="1" Maximum="300" Value="{Binding DashLength}" ToolTip.Tip="Length of each dash, in pixels" />
+              <TextBlock Classes="lbl" Text="Gap" />
+              <c:NumericStepper Width="50" Minimum="0" Maximum="300" Value="{Binding DashGap}" ToolTip.Tip="Empty space between dashes, in pixels (0 = the colours touch)" />
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Classes="seg" GroupName="dashcolors" Padding="6,0" Content="1" ToolTip.Tip="One colour: the line colour" IsChecked="{Binding DashColorsIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                  <RadioButton Classes="seg" GroupName="dashcolors" Padding="6,0" Content="2" ToolTip.Tip="Two colours: line colour, colour 2" IsChecked="{Binding DashColorsIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+                  <RadioButton Classes="seg" GroupName="dashcolors" Padding="6,0" Content="3" ToolTip.Tip="Three colours: line colour, colour 2, colour 3" IsChecked="{Binding DashColorsIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}" />
+                </StackPanel>
+              </Border>
+              <Button Classes="flat" Width="18" Height="18" Padding="0" Background="{Binding DashColor2Brush}" BorderBrush="#FFFFFF" BorderThickness="1"
+                      Command="{Binding DashColor2FromPrimaryCommand}" ToolTip.Tip="Dash colour 2: click to set it to your paint colour" />
+              <Button Classes="flat" Width="18" Height="18" Padding="0" Background="{Binding DashColor3Brush}" BorderBrush="#FFFFFF" BorderThickness="1"
+                      Command="{Binding DashColor3FromPrimaryCommand}" ToolTip.Tip="Dash colour 3: click to set it to your paint colour" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowMoveMode}">
               <TextBlock Classes="lbl" Text="Move" />
