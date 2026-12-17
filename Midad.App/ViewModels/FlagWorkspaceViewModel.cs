@@ -15,7 +15,7 @@ public partial class FlagResult : ObservableObject
     public WikiFlag Flag { get; }
     /// <summary>"1922 to 1958": the period is the title (per the user: you know the country, the years tell them apart).</summary>
     public string Title => Flag.Period.Length > 0 ? Flag.Period : "year unknown: type it below";
-    public string Subtitle => Flag.State.Length > 0 ? Flag.State : Flag.Found == "Wikidata" ? "(from Wikidata)" : "";
+    public string Subtitle => Flag.Owner.Length > 0 ? "Flag of " + Flag.Owner : Flag.State.Length > 0 ? Flag.State : Flag.Found == "Wikidata" ? "(from Wikidata)" : "";
     public string Tip => $"{Flag.FileTitle}\n{Flag.Caption}".Trim();
     public string KindText => Flag.Kind switch { FlagKind.Subdivision => "province / city", FlagKind.Other => "other flag", _ => "" };
     [ObservableProperty] private Bitmap? _preview;
@@ -112,7 +112,7 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         Results.Clear();
         foreach (var r in _all)
         {
-            r.InLibrary = _library.FromSource(r.Flag.FileTitle) != null;
+            r.InLibrary = _library.FromSource(r.Flag.FileTitle, OwnerName(r.Flag)) != null;
             if (HideOwned && r.InLibrary) continue;
             if (HideProvinces && r.Flag.Kind == FlagKind.Subdivision) continue;
             if (!ShowOther && r.Flag.Kind == FlagKind.Other) continue;
@@ -147,7 +147,7 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             if (ct.IsCancellationRequested) return;
             if (flags.Count == 0)
             {
-                Status = $"Wikipedia has no \"Flag of {name}\" page. Try the English name or another spelling (Soviet Union, Ottoman Empire).";
+                Status = $"No country or flag page found for \"{name}\". Try another spelling or the English name.";
                 return;
             }
             _countryEn = country;
@@ -164,7 +164,7 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             try
             {
                 var extra = await WikiFlags.WikidataFlagsAsync(country, ct);
-                var combined = WikiFlags.Combine(_all.Select(r => r.Flag).ToList(), extra);
+                var combined = WikiFlags.Combine(_all.Select(r => r.Flag).ToList(), extra, country);
                 var known = _all.ToDictionary(r => r.Flag.FileTitle, StringComparer.OrdinalIgnoreCase);
                 var added = new List<FlagResult>();
                 _all.Clear();
@@ -251,10 +251,32 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     /// Name choices (per the user): the country name, the state that used the flag (Kingdom of Egypt), an acronym (USSR),
     /// each in English and Arabic.
     /// </summary>
+    /// <summary>The country a flag is filed under: the state it belonged to when that is another state (Rhodesia), else the one searched.</summary>
+    private string OwnerName(WikiFlag f) => f.Owner.Length > 0 ? f.Owner : _countryEn;
+
     private async Task FillNames(FlagResult? r)
     {
         NameChoices.Clear();
         if (r == null) return;
+        if (r.Flag.Owner.Length > 0)
+        {
+            // another state's flag (per the user: Rhodesia, not Zimbabwe): its own names
+            var own = new FlagName("Country name", r.Flag.Owner, "");
+            NameChoices.Add(own);
+            SelectedName = own;
+            try
+            {
+                var n = await NamesOf(r.Flag.Owner, CancellationToken.None);
+                if (SelectedResult != r) return;
+                var full = new FlagName("Country name", r.Flag.Owner, n.Ar);
+                var was = SelectedName == own;
+                NameChoices[0] = full;
+                if (was) SelectedName = full;
+                foreach (var a in n.Acr) if (NameChoices.All(c => c.En != a)) NameChoices.Add(new FlagName("Acronym", a, ""));
+            }
+            catch (Exception) { }
+            return;
+        }
         NameChoices.Add(new FlagName("Country name", _countryEn, _countryAr));
         var state = r.Flag.State;
         if (state.Length > 0 && !state.Equals(_countryEn, StringComparison.OrdinalIgnoreCase))
@@ -314,13 +336,13 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         var acronym = NameChoices.FirstOrDefault(n => n.Kind == "Acronym");
         var e = new FlagEntry
         {
-            Name = _countryEn, ShortEn = _countryEn, ShortAr = _countryAr,
+            Name = OwnerName(f), ShortEn = OwnerName(f), ShortAr = f.Owner.Length > 0 ? NameChoices.FirstOrDefault()?.Ar ?? "" : _countryAr,
             OfficialEn = state?.En ?? "", OfficialAr = state?.Ar ?? "",
             Acronym = acronym?.En ?? "",
             Year = int.TryParse(StartYear.Trim(), out var sy) ? sy : f.From,
             Current = EndYear.Trim().Equals("now", StringComparison.OrdinalIgnoreCase) || EndYear.Trim().Length == 0 && f.Current,
             Source = "Wikimedia Commons: " + f.FileTitle,
-            Tags = TagsOf(f),
+            Tags = TagsOf(f) + (f.Owner.Length > 0 ? " | " + _countryEn : ""),
         };
         e.To = e.Current ? null : int.TryParse(EndYear.Trim(), out var ey) ? ey : f.To;
         var kind = SelectedName?.Kind ?? "Country name";

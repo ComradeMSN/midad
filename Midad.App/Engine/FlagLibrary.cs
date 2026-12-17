@@ -180,8 +180,9 @@ public sealed class FlagLibrary
     }
 
     /// <summary>The flag already saved from this web file, if any (per the user: hide flags already downloaded).</summary>
-    public FlagEntry? FromSource(string fileTitle) =>
-        Entries.FirstOrDefault(e => e.Source != null && e.Source.EndsWith(": " + fileTitle, StringComparison.OrdinalIgnoreCase));
+    public FlagEntry? FromSource(string fileTitle, string? country = null) =>
+        Entries.FirstOrDefault(e => e.Source != null && e.Source.EndsWith(": " + fileTitle, StringComparison.OrdinalIgnoreCase)
+            && (country == null || e.Name.Equals(country, StringComparison.OrdinalIgnoreCase) || e.ShortEn.Equals(country, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Saves a flag picture as "Country_StartYear.png" (a number is added when that file exists) and records its names.</summary>
     public FlagEntry Add(SKBitmap picture, FlagEntry entry)
