@@ -374,7 +374,8 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             if (raw == null) { Status = "That picture could not be read; try another one."; return; }
             using var bmp = FlagLibrary.TrimMargins(raw);
             var entry = MakeEntry(r.Flag);
-            _library.Add(bmp, entry);
+            entry.Kind = r.Flag.Kind switch { FlagKind.Subdivision => "province", FlagKind.Political => "political", _ => "" };
+            _library.Add(bmp, entry, entry.Kind.Length > 0 ? FlagLibrary.FolderFor(entry, _countryEn) : null);
             _saved(entry);
             Status = $"Saved {entry.File} ({bmp.Width} x {bmp.Height}).";
             ApplyFilter();

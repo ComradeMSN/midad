@@ -26,6 +26,8 @@ public sealed class FlagEntry
     public string? Source { get; set; }
     /// <summary>Other names to find it by (per the user: "Ba'athist", "monarchy"): the state and page section it came from.</summary>
     public string Tags { get; set; } = "";
+    /// <summary>"" for a national flag, "province" (provinces, regions, peoples, separatist states) or "political".</summary>
+    public string Kind { get; set; } = "";
 
     private string? _search;
     /// <summary>All its names and tags, lower case, without apostrophes or accents (built once, for fast search).</summary>
@@ -81,12 +83,13 @@ public sealed class FlagLibrary
             }
             catch (JsonException) { }
         }
-        foreach (var path in Directory.EnumerateFiles(Folder, "*.png").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        // per the user: one folder per state (Egypt/Egypt_1984.png), provinces in its Provinces folder
+        foreach (var path in Directory.EnumerateFiles(Folder, "*.png", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
-            var file = Path.GetFileName(path);
+            var file = Path.GetRelativePath(Folder, path).Replace('\\', '/');
             if (!known.TryGetValue(file, out var e))
             {
-                var m = FileName.Match(Path.GetFileNameWithoutExtension(file));
+                var m = FileName.Match(Path.GetFileNameWithoutExtension(path));
                 var name = m.Groups["name"].Value.Replace('_', ' ').Trim();
                 e = new FlagEntry
                 {
@@ -202,19 +205,32 @@ public sealed class FlagLibrary
         Entries.FirstOrDefault(e => e.Source != null && e.Source.EndsWith(": " + fileTitle, StringComparison.OrdinalIgnoreCase)
             && (country == null || e.Name.Equals(country, StringComparison.OrdinalIgnoreCase) || e.ShortEn.Equals(country, StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>Saves a flag picture as "Country_StartYear.png" (a number is added when that file exists) and records its names.</summary>
-    public FlagEntry Add(SKBitmap picture, FlagEntry entry)
+    /// <summary>The folder a flag goes in: its state's (Egypt), or the country's Provinces / Political folder.</summary>
+    public static string FolderFor(FlagEntry e, string? country = null) =>
+        e.Kind switch
+        {
+            "province" => Safe(country ?? e.Name) + "/Provinces",
+            "political" => Safe(country ?? e.Name) + "/Political",
+            _ => Safe(e.Name.Length > 0 ? e.Name : e.ShortEn),
+        };
+
+    /// <summary>
+    /// Saves a flag picture as "Folder/Country_StartYear.png" (a number is added when that file exists) and records its
+    /// names. Folder: see FolderFor.
+    /// </summary>
+    public FlagEntry Add(SKBitmap picture, FlagEntry entry, string? folder = null)
     {
-        Directory.CreateDirectory(Folder);
         Reload(); // another Midad (or a download running in the background) may have added flags since
-        var stem = Safe(entry.ShortEn.Length > 0 ? entry.ShortEn : entry.Name) + (entry.Year is { } y ? "_" + y : "");
+        if (entry.Name.Length == 0) entry.Name = entry.ShortEn;
+        folder ??= FolderFor(entry);
+        Directory.CreateDirectory(Path.Combine(Folder, folder));
+        var stem = folder + "/" + Safe(entry.ShortEn.Length > 0 ? entry.ShortEn : entry.Name) + (entry.Year is { } y ? "_" + y : "");
         var file = stem + ".png";
         for (var i = 2; System.IO.File.Exists(Path.Combine(Folder, file)); i++) file = $"{stem} ({i}).png";
         using (var data = picture.Encode(SKEncodedImageFormat.Png, 100))
         using (var fs = System.IO.File.Create(Path.Combine(Folder, file)))
             data.SaveTo(fs);
         entry.File = file;
-        if (entry.Name.Length == 0) entry.Name = entry.ShortEn;
         Entries.Add(entry);
         _starts = null;
         SaveIndex();
@@ -225,7 +241,8 @@ public sealed class FlagLibrary
     public void SetYear(FlagEntry e, int? year)
     {
         e.Year = year;
-        var stem = Safe(e.ShortEn.Length > 0 ? e.ShortEn : e.Name) + (year is { } y ? "_" + y : "");
+        var dir = Path.GetDirectoryName(e.File)?.Replace('\\', '/') ?? "";
+        var stem = (dir.Length > 0 ? dir + "/" : "") + Safe(e.ShortEn.Length > 0 ? e.ShortEn : e.Name) + (year is { } y ? "_" + y : "");
         var file = stem + ".png";
         for (var i = 2; !file.Equals(e.File, StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(Path.Combine(Folder, file)); i++) file = $"{stem} ({i}).png";
         if (!file.Equals(e.File, StringComparison.OrdinalIgnoreCase))
@@ -235,6 +252,24 @@ public sealed class FlagLibrary
         }
         _starts = null;
         SaveIndex();
+    }
+
+    /// <summary>Moves flags lying loose in the library folder into their state's folder (Egypt_1984.png to Egypt/).</summary>
+    public int Organize()
+    {
+        var moved = 0;
+        foreach (var e in Entries.Where(e => !e.File.Contains('/')).ToList())
+        {
+            var dir = FolderFor(e);
+            var target = dir + "/" + e.File;
+            if (System.IO.File.Exists(Path.Combine(Folder, target))) continue;
+            Directory.CreateDirectory(Path.Combine(Folder, dir));
+            System.IO.File.Move(Path.Combine(Folder, e.File), Path.Combine(Folder, target));
+            e.File = target;
+            moved++;
+        }
+        if (moved > 0) SaveIndex();
+        return moved;
     }
 
     public void SaveIndex()
