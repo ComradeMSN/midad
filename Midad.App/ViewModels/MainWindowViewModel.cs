@@ -56,10 +56,10 @@ public partial class MainWindowViewModel : ViewModelBase
             new("Imperial Gold", Color.Parse("#D4AF37")),
         };
 
-        BuildSampleLayers();
         _selectedLayer = EraLayers[0].Children[0];
         SetActiveEra(EraLayers[0]);
         SyncEditorFromColor();
+        StartThumbnails();
     }
 
     // ---------------- Tools ----------------
@@ -284,7 +284,14 @@ public partial class MainWindowViewModel : ViewModelBase
     private CanvasDocument _document;
     public int DocWidth => Document.Width;
     public int DocHeight => Document.Height;
-    public string MemoryText => $"{Document.Layer.TileCount} of {Document.Layer.TilesX * Document.Layer.TilesY} tiles, {Document.Layer.AllocatedBytes / (1024 * 1024)} MB";
+    public string MemoryText
+    {
+        get
+        {
+            var layers = Document.RasterLayers().ToList();
+            return $"{layers.Count} layers, {layers.Sum(l => l.Pixels!.TileCount)} tiles, {layers.Sum(l => l.Pixels!.AllocatedBytes) / (1024 * 1024)} MB";
+        }
+    }
 
     /// <summary>Raised for view commands the canvas control must carry out itself.</summary>
     public event Action? FitRequested;
@@ -322,169 +329,4 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Placeholder for menu items whose engine is not built yet.</summary>
     [RelayCommand]
     private void NotYet(string? what) => StatusMessage = $"{what ?? "This feature"} is not built yet (see roadmap)";
-
-    // ---------------- Layers ----------------
-
-    public ObservableCollection<LayerNode> EraLayers { get; } = new();
-    public ObservableCollection<LayerNode> GlobalLayers { get; } = new();
-
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsGlobalView), nameof(CurrentLayers))] private bool _isErasView = true;
-    public bool IsGlobalView { get => !IsErasView; set => IsErasView = !value; }
-    public ObservableCollection<LayerNode> CurrentLayers => IsErasView ? EraLayers : GlobalLayers;
-
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSelectedLayer))] private LayerNode? _selectedLayer;
-    public bool HasSelectedLayer => SelectedLayer != null;
-
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EraText))] private LayerNode? _activeEra;
-    public string EraText => $"Era: {ActiveEra?.Name ?? "-"}";
-
-    public static string[] BlendModes { get; } = ["Normal", "Multiply", "Overlay"];
-
-    partial void OnIsErasViewChanged(bool value)
-    {
-        // Re-assert a selection so the Mode / Opacity controls never go blank.
-        SelectedLayer = value
-            ? (ActiveEra?.Children.FirstOrDefault() ?? EraLayers.FirstOrDefault())
-            : GlobalLayers.FirstOrDefault();
-    }
-
-    partial void OnSelectedLayerChanged(LayerNode? value)
-    {
-        if (value == null) return;
-        var era = value.IsEra ? value : value.Parent is { IsEra: true } p ? p : null;
-        if (era != null && era != ActiveEra) SetActiveEra(era);
-        StatusMessage = $"Layer: {value.Name}{value.RoleSuffix}";
-    }
-
-    /// <summary>Make an era active and solo it (hide its sibling eras).</summary>
-    public void SetActiveEra(LayerNode era)
-    {
-        foreach (var e in EraLayers)
-        {
-            e.IsActiveEra = e == era;
-            e.IsVisible = e == era;
-        }
-        ActiveEra = era;
-    }
-
-    private void BuildSampleLayers()
-    {
-        var land = Color.Parse("#ABA194");
-        var red = Color.Parse("#FF0000");
-        foreach (var year in new[] { "1945", "1939", "1920" })
-        {
-            var era = new LayerNode(year, LayerRole.EraFolder, land);
-            era.Children.Add(new LayerNode("Labels", LayerRole.Labels, Color.Parse("#FFFFFF"), era));
-            era.Children.Add(new LayerNode("Flags", LayerRole.Flags, Color.Parse("#D4AF37"), era));
-            era.Children.Add(new LayerNode("Occupation Stripes", LayerRole.Occupation, red, era));
-            era.Children.Add(new LayerNode("Political Fills & Borders", LayerRole.EraMap, land, era));
-            if (year == "1945")
-                era.Children.Add(new LayerNode("Reference scan", LayerRole.Reference, Color.Parse("#808080"), era));
-            EraLayers.Add(era);
-        }
-        GlobalLayers.Add(new LayerNode("Cities & GeoJSON", LayerRole.Cities, Color.Parse("#FFFFFF")));
-        GlobalLayers.Add(new LayerNode("Border Glow", LayerRole.Glow, Color.Parse("#000000")));
-        GlobalLayers.Add(new LayerNode("Topography", LayerRole.Topography, Color.Parse("#7A7A7A")));
-        GlobalLayers.Add(new LayerNode("Base Ocean / Base Land", LayerRole.Base, Color.Parse("#34587C")));
-    }
-
-    private ObservableCollection<LayerNode> SiblingsOf(LayerNode n) =>
-        n.Parent?.Children ?? (EraLayers.Contains(n) ? EraLayers : GlobalLayers);
-
-    [RelayCommand]
-    private void NewLayer()
-    {
-        var parent = IsErasView ? (SelectedLayer?.IsEra == true ? SelectedLayer : SelectedLayer?.Parent ?? ActiveEra) : null;
-        var layer = new LayerNode("New Layer", LayerRole.EraMap, Color.Parse("#ABA194"), parent);
-        var list = parent?.Children ?? GlobalLayers;
-        var idx = SelectedLayer != null && list.Contains(SelectedLayer) ? list.IndexOf(SelectedLayer) : 0;
-        list.Insert(idx, layer);
-        if (parent != null) parent.IsExpanded = true;
-        SelectedLayer = layer;
-    }
-
-    [RelayCommand]
-    private void NewEra()
-    {
-        IsErasView = true;
-        var era = new LayerNode("New Era", LayerRole.EraFolder, Color.Parse("#ABA194"));
-        era.Children.Add(new LayerNode("Political Fills & Borders", LayerRole.EraMap, Color.Parse("#ABA194"), era));
-        EraLayers.Insert(0, era);
-        SetActiveEra(era);
-        SelectedLayer = era;
-    }
-
-    [RelayCommand]
-    private void AddGlowFx()
-    {
-        IsErasView = false;
-        var fx = new LayerNode("Border Glow", LayerRole.Glow, Color.Parse("#000000"));
-        GlobalLayers.Insert(0, fx);
-        SelectedLayer = fx;
-    }
-
-    [RelayCommand]
-    private void DuplicateLayer(LayerNode? n)
-    {
-        n ??= SelectedLayer;
-        if (n == null) return;
-        var list = SiblingsOf(n);
-        var copy = n.Clone(n.Parent);
-        list.Insert(list.IndexOf(n), copy);
-        SelectedLayer = copy;
-    }
-
-    [RelayCommand]
-    private void MoveLayerUp()
-    {
-        if (SelectedLayer is not { } n) return;
-        var list = SiblingsOf(n);
-        var i = list.IndexOf(n);
-        if (i > 0) list.Move(i, i - 1);
-        SelectedLayer = n;
-    }
-
-    [RelayCommand]
-    private void MoveLayerDown()
-    {
-        if (SelectedLayer is not { } n) return;
-        var list = SiblingsOf(n);
-        var i = list.IndexOf(n);
-        if (i >= 0 && i < list.Count - 1) list.Move(i, i + 1);
-        SelectedLayer = n;
-    }
-
-    [RelayCommand]
-    private void DeleteLayer(LayerNode? n)
-    {
-        n ??= SelectedLayer;
-        if (n == null) return;
-        var list = SiblingsOf(n);
-        var i = list.IndexOf(n);
-        list.Remove(n);
-        if (n == ActiveEra && EraLayers.Count > 0) SetActiveEra(EraLayers[0]);
-        SelectedLayer = list.Count > 0 ? list[Math.Clamp(i, 0, list.Count - 1)] : n.Parent ?? CurrentLayers.FirstOrDefault();
-    }
-
-    [RelayCommand] private void RenameLayer(LayerNode? n) { if ((n ?? SelectedLayer) is { } l) l.IsEditing = true; }
-    [RelayCommand] private void SetModeNormal(LayerNode? n) => SetMode(n, "Normal");
-    [RelayCommand] private void SetModeMultiply(LayerNode? n) => SetMode(n, "Multiply");
-    [RelayCommand] private void SetModeOverlay(LayerNode? n) => SetMode(n, "Overlay");
-    private void SetMode(LayerNode? n, string m) { if ((n ?? SelectedLayer) is { } l) l.BlendMode = m; }
-
-    [RelayCommand] private void SetOpacity25(LayerNode? n) => SetOp(n, 25);
-    [RelayCommand] private void SetOpacity50(LayerNode? n) => SetOp(n, 50);
-    [RelayCommand] private void SetOpacity75(LayerNode? n) => SetOp(n, 75);
-    [RelayCommand] private void SetOpacity100(LayerNode? n) => SetOp(n, 100);
-    private void SetOp(LayerNode? n, double v) { if ((n ?? SelectedLayer) is { } l) l.Opacity = v; }
-
-    [RelayCommand]
-    private void ConvertRole(LayerNode? n)
-    {
-        n ??= SelectedLayer;
-        if (n == null || n.IsEra) return;
-        n.Role = n.Role == LayerRole.Reference ? LayerRole.EraMap : LayerRole.Reference;
-        if (n.Role == LayerRole.Reference) n.Opacity = 50;
-        StatusMessage = $"{n.Name} is now {(n.Role == LayerRole.Reference ? "a Reference (.ref)" : "an Era Map Layer")}";
-    }
 }

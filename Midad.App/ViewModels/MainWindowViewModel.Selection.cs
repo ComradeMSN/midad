@@ -83,6 +83,11 @@ public partial class MainWindowViewModel
 
     private bool LayerLocked()
     {
+        if (SelectedLayer is { Pixels: null })
+        {
+            StatusMessage = "This is an era folder: pick one of its layers to paint on";
+            return true;
+        }
         if (SelectedLayer?.IsLocked != true) return false;
         StatusMessage = $"Layer \"{SelectedLayer.Name}\" is locked";
         return true;

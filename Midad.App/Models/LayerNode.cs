@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Midad.Engine;
 
 namespace Midad.Models;
 
@@ -17,6 +19,16 @@ public partial class LayerNode : ObservableObject
         if (role == LayerRole.Topography) _blendMode = "Multiply";
         if (role == LayerRole.Reference) _opacity = 50;
     }
+
+    /// <summary>The layer's pixels; null for an era folder.</summary>
+    public TileBuffer? Pixels { get; set; }
+    public bool IsRaster => Pixels != null;
+
+    /// <summary>Small picture of the layer for the panel (null until first drawn, and for folders).</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasThumbnail))] private Bitmap? _thumbnail;
+    public bool HasThumbnail => Thumbnail != null;
+    /// <summary>Pixels version the thumbnail was drawn from (-1 = never).</summary>
+    public int ThumbVersion { get; set; } = -1;
 
     public LayerNode? Parent { get; set; }
     public ObservableCollection<LayerNode> Children { get; } = new();
@@ -65,6 +77,7 @@ public partial class LayerNode : ObservableObject
     {
         var copy = new LayerNode(Name + " copy", Role, ThumbColor, newParent)
         {
+            Pixels = Pixels?.Clone(),
             IsVisible = IsVisible,
             IsLocked = IsLocked,
             BlendMode = BlendMode,

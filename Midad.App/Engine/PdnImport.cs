@@ -2,13 +2,15 @@ using System.Buffers.Binary;
 using System.Formats.Nrbf;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
+using Midad.Models;
 using SkiaSharp;
 
 namespace Midad.Engine;
 
 /// <summary>
-/// Reads Paint.NET .pdn files (Paint.NET 3.x to 5.x) and flattens their visible layers into one map,
-/// using each layer's opacity and blend mode. Read-only: the file is never changed.
+/// Reads Paint.NET .pdn files (Paint.NET 3.x to 5.x) into a Midad map: every Paint.NET layer becomes a
+/// Midad layer (name, visibility, opacity, blend mode), in one era named after the file.
+/// Read-only: the file is never changed.
 ///
 /// File layout: "PDN3", a 24-bit little-endian length, an XML header, the bytes 00 01, then the
 /// layer list as a .NET binary-serialized object graph (decoded safely with System.Formats.Nrbf:
@@ -50,22 +52,33 @@ public static class PdnImport
         if (mark[0] != 0 || mark[1] != 1) throw new InvalidDataException("This Paint.NET file uses a layout Midad does not know.");
 
         var layers = ReadLayerList(NrbfDecoder.Decode(fs, leaveOpen: true));
+        var name = Path.GetFileNameWithoutExtension(path);
         var doc = new CanvasDocument(w, h) { Background = SKColors.Transparent };
+        var era = new LayerNode(name, LayerRole.EraFolder, CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194")));
         var notes = new List<string>();
         var visible = 0;
+        LayerNode? top = null;
         foreach (var layer in layers)
         {
-            var mode = BlendFor(layer.BlendMode, out var exact);
-            var draw = layer.Visible && layer.Opacity > 0 && layer.Width == w && layer.Height == h;
-            if (draw)
-            {
-                visible++;
-                if (!exact) notes.Add($"\"{layer.Name}\" uses a Paint.NET blend mode drawn as Normal");
-            }
-            ReadPixels(fs, layer, draw ? (y0, rows, strip) => Composite(doc.Layer, strip, layer.Stride, y0, rows, layer.Opacity, mode) : null,
+            var blend = LayerBlend.FromPdn(layer.BlendMode);
+            if (!LayerBlend.IsExact(blend)) notes.Add($"\"{layer.Name}\" uses {blend}, drawn as Normal for now");
+            if (layer.Visible) visible++;
+            var pixels = doc.NewBuffer();
+            var fits = layer.Width == w && layer.Height == h;
+            ReadPixels(fs, layer, fits ? (y0, rows, strip) => Store(pixels, strip, layer.Stride, y0, rows) : null,
                 () => progress?.Report((double)fs.Position / fs.Length));
+            // Paint.NET lists layers bottom first; the panel shows the top first.
+            top = new LayerNode(layer.Name, LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era)
+            {
+                Pixels = pixels,
+                IsVisible = layer.Visible,
+                Opacity = Math.Round(layer.Opacity * 100 / 255.0),
+                BlendMode = blend,
+            };
+            era.Children.Insert(0, top);
         }
-        doc.Layer.Compact();
+        doc.Eras.Add(era);
+        if (top != null) doc.Layer = top.Pixels!;
         return new Result(doc, layers.Count, visible, notes);
     }
 
@@ -96,25 +109,6 @@ public static class PdnImport
                 Convert.ToInt64(block.GetRawValue("length64"))));
         }
         return result;
-    }
-
-    /// <summary>Paint.NET LayerBlendMode to Skia. Reflect, Glow, Negation and Xor have no Skia match.</summary>
-    private static SKBlendMode BlendFor(int pdn, out bool exact)
-    {
-        exact = true;
-        switch (pdn)
-        {
-            case 0: return SKBlendMode.SrcOver;
-            case 1: return SKBlendMode.Multiply;
-            case 2: return SKBlendMode.ColorBurn;
-            case 3: return SKBlendMode.ColorDodge;
-            case 6: return SKBlendMode.Overlay;
-            case 7: return SKBlendMode.Difference;
-            case 9: return SKBlendMode.Lighten;
-            case 10: return SKBlendMode.Darken;
-            case 11: return SKBlendMode.Screen;
-            default: exact = false; return SKBlendMode.SrcOver;
-        }
     }
 
     /// <summary>
@@ -199,12 +193,12 @@ public static class PdnImport
         }
     }
 
-    /// <summary>Draws one strip of a layer onto the map tiles with the layer's opacity and blend mode.</summary>
-    private static unsafe void Composite(TileBuffer target, byte[] strip, int stride, int y0, int rows, byte opacity, SKBlendMode mode)
+    /// <summary>Stores one strip of a layer in its tiles (straight BGRA to premultiplied), skipping empty tiles.</summary>
+    private static unsafe void Store(TileBuffer target, byte[] strip, int stride, int y0, int rows)
     {
         var w = target.Width;
         var ty = y0 / T;
-        using var paint = new SKPaint { BlendMode = mode, Color = new SKColor(255, 255, 255, opacity) };
+        using var paint = new SKPaint { BlendMode = SKBlendMode.Src };
         fixed (byte* p = strip)
         {
             for (var tx = 0; tx * T < w; tx++)

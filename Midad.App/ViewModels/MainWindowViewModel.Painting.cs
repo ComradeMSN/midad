@@ -110,11 +110,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
 
     private void BeginStroke(double x, double y, Color color, bool erase, int size, string name)
     {
-        if (SelectedLayer?.IsLocked == true)
-        {
-            StatusMessage = $"Layer \"{SelectedLayer.Name}\" is locked";
-            return;
-        }
+        if (LayerLocked()) return;
         _strokeName = name;
         _session = new TileEditSession(Document.Layer);
         var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase, Clip);
@@ -128,7 +124,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         var py = (int)Math.Floor(y);
         if (px < 0 || py < 0 || px >= DocWidth || py >= DocHeight) return;
         var merged = SelectedTool.Kind != ToolKind.Picker || SampleIndex == 1;
-        var c = PaintEngine.Sample(Document.Layer, Document.Background, px, py, merged);
+        var c = merged ? Document.SampleMerged(px, py) : PaintEngine.Sample(Document.Layer, px, py);
         var color = Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
         if (secondary) SecondaryColor = color; else PrimaryColor = color;
         StatusMessage = $"Picked #{c.Red:X2}{c.Green:X2}{c.Blue:X2} into {(secondary ? "secondary" : "primary")}";

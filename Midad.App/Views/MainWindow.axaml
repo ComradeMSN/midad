@@ -73,12 +73,16 @@
             <MenuItem Header="Actual Size 100%" InputGesture="Ctrl+1" Command="{Binding ActualSizeCommand}" />
           </MenuItem>
           <MenuItem Header="_Layers">
-            <MenuItem Header="New Layer" Command="{Binding NewLayerCommand}" />
+            <MenuItem Header="Add New Layer" InputGesture="Ctrl+Shift+N" Command="{Binding NewLayerCommand}" />
             <MenuItem Header="New Era" Command="{Binding NewEraCommand}" />
             <MenuItem Header="Add Glow FX" Command="{Binding AddGlowFxCommand}" />
             <Separator />
-            <MenuItem Header="Duplicate" Command="{Binding DuplicateLayerCommand}" />
-            <MenuItem Header="Delete" Command="{Binding DeleteLayerCommand}" />
+            <MenuItem Header="Duplicate Layer" InputGesture="Ctrl+Shift+D" Command="{Binding DuplicateLayerCommand}" />
+            <MenuItem Header="Merge Layer Down" InputGesture="Ctrl+M" Command="{Binding MergeLayerDownCommand}" />
+            <MenuItem Header="Delete Layer" InputGesture="Ctrl+Shift+Delete" Command="{Binding DeleteLayerCommand}" />
+            <Separator />
+            <MenuItem Header="Move Layer Up" Command="{Binding MoveLayerUpCommand}" />
+            <MenuItem Header="Move Layer Down" Command="{Binding MoveLayerDownCommand}" />
           </MenuItem>
           <MenuItem Header="_Projection">
             <MenuItem Header="Calibrate Landmarks..." Command="{Binding NotYetCommand}" CommandParameter="Geo-calibration (Phase 4)" />
@@ -377,13 +381,14 @@
 
           <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
-              <Button Classes="flat" ToolTip.Tip="New Layer" Command="{Binding NewLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewLayer}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="New Era" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Add New Layer (Ctrl+Shift+N): an empty layer above the selected one" Command="{Binding NewLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewLayer}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="New Era: a new era folder with one empty layer" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Add Glow FX" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Duplicate" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Move Up" Command="{Binding MoveLayerUpCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveUp}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Move Down" Command="{Binding MoveLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveDown}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Delete" Command="{Binding DeleteLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Delete}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+M): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Move Layer Up" Command="{Binding MoveLayerUpCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveUp}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Move Layer Down" Command="{Binding MoveLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveDown}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Delete Layer (Ctrl+Shift+Delete)" Command="{Binding DeleteLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Delete}" /></Button>
             </StackPanel>
           </Border>
 
@@ -407,6 +412,7 @@
                       <Separator />
                       <MenuItem Header="Rename" Tag="rename" Click="LayerMenu_Click" />
                       <MenuItem Header="Duplicate" Tag="duplicate" Click="LayerMenu_Click" />
+                      <MenuItem Header="Merge Down" Tag="merge" Click="LayerMenu_Click" />
                       <MenuItem Header="Convert Role (Reference / Era Map Layer)" Tag="convert" Click="LayerMenu_Click" />
                       <Separator />
                       <MenuItem Header="Delete" Tag="delete" Click="LayerMenu_Click" />
@@ -417,7 +423,10 @@
                       <Path Classes="icon" Data="{Binding EyeIcon}" />
                     </ToggleButton>
                     <Border Grid.Column="1" Width="26" Height="18" Background="{StaticResource CheckerBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1">
-                      <Border Background="{Binding ThumbBrush}" Margin="3" />
+                      <Panel>
+                        <Border Background="{Binding ThumbBrush}" Margin="3" IsVisible="{Binding !HasThumbnail}" />
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" IsVisible="{Binding HasThumbnail}" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                      </Panel>
                     </Border>
                     <Path Grid.Column="2" Classes="icon" Data="{Binding Icon}" HorizontalAlignment="Center" />
                     <Panel Grid.Column="3" Margin="4,0,0,0" VerticalAlignment="Center">

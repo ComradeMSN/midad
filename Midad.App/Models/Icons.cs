@@ -50,6 +50,7 @@ public static class Icons
     public static Geometry NewEra { get; } = P("M1.5,13.5 L1.5,2.5 L6,2.5 L7.5,4 L14.5,4 L14.5,13.5 Z M8,6.5 L8,11.5 M5.5,9 L10.5,9");
     public static Geometry MoveUp { get; } = P("M8,13.5 L8,2.5 M4,6.5 L8,2.5 L12,6.5");
     public static Geometry MoveDown { get; } = P("M8,2.5 L8,13.5 M4,9.5 L8,13.5 L12,9.5");
+    public static Geometry MergeDown { get; } = P("M2.5,2.5 L13.5,2.5 L13.5,6.5 L2.5,6.5 Z M8,7.5 L8,11 M5.5,9 L8,11.5 L10.5,9 M2.5,12.5 L13.5,12.5 L13.5,14.5 L2.5,14.5 Z");
     public static Geometry Delete { get; } = P("M2.5,4 L13.5,4 M6,4 L6,2 L10,2 L10,4 M3.5,4 L4.5,14.5 L11.5,14.5 L12.5,4 M6.5,7 L6.5,12 M9.5,7 L9.5,12");
 
     // Zoom & steppers

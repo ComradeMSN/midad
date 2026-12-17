@@ -1,0 +1,328 @@
+using System.Collections.ObjectModel;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Midad.Engine;
+using Midad.Models;
+using SkiaSharp;
+
+namespace Midad.ViewModels;
+
+/// <summary>
+/// The layer panel: Eras and Global Stack views of the document's layer tree. Every layer has its
+/// own pixels; tools paint on the selected one. Adding, deleting, duplicating, moving and merging
+/// layers are undo steps (like Paint.NET). Thumbnails refresh shortly after a layer changes.
+/// </summary>
+public partial class MainWindowViewModel
+{
+    public ObservableCollection<LayerNode> EraLayers => Document.Eras;
+    public ObservableCollection<LayerNode> GlobalLayers => Document.Globals;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsGlobalView), nameof(CurrentLayers))] private bool _isErasView = true;
+    public bool IsGlobalView { get => !IsErasView; set => IsErasView = !value; }
+    public ObservableCollection<LayerNode> CurrentLayers => IsErasView ? EraLayers : GlobalLayers;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSelectedLayer))] private LayerNode? _selectedLayer;
+    public bool HasSelectedLayer => SelectedLayer != null;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EraText))] private LayerNode? _activeEra;
+    public string EraText => $"Era: {ActiveEra?.Name ?? "-"}";
+
+    /// <summary>Blend modes offered in the Mode box (Paint.NET's names).</summary>
+    public static string[] BlendModes { get; } =
+        ["Normal", "Multiply", "Color Burn", "Color Dodge", "Reflect", "Glow", "Overlay", "Difference", "Negation", "Lighten", "Darken", "Screen", "Xor",
+         "Hard Light", "Soft Light", "Color", "Luminosity", "Hue", "Saturation"];
+
+    partial void OnIsErasViewChanged(bool value)
+    {
+        // Re-assert a selection so the Mode / Opacity controls never go blank.
+        if (SelectedLayer != null && CurrentLayers.Contains(Root(SelectedLayer))) return;
+        SelectedLayer = value
+            ? (ActiveEra?.Children.FirstOrDefault() ?? EraLayers.FirstOrDefault())
+            : GlobalLayers.FirstOrDefault();
+    }
+
+    private static LayerNode Root(LayerNode n) { while (n.Parent != null) n = n.Parent; return n; }
+
+    partial void OnSelectedLayerChanged(LayerNode? value)
+    {
+        if (value == null) return;
+        if (value.Pixels is { } px && px != Document.Layer)
+        {
+            DropPending(); // a line / live fill stays on the layer it was made on
+            Document.Layer = px;
+        }
+        var era = value.IsEra ? value : value.Parent is { IsEra: true } p ? p : null;
+        if (era != null && era != ActiveEra) SetActiveEra(era);
+        IsErasView = EraLayers.Contains(Root(value));
+        StatusMessage = value.Pixels == null ? $"Era: {value.Name}" : $"Layer: {value.Name}{value.RoleSuffix}";
+    }
+
+    partial void OnDocumentChanged(CanvasDocument value)
+    {
+        OnPropertyChanged(nameof(EraLayers));
+        OnPropertyChanged(nameof(GlobalLayers));
+        OnPropertyChanged(nameof(CurrentLayers));
+        var active = EraLayers.FirstOrDefault(e => e.IsActiveEra) ?? EraLayers.FirstOrDefault();
+        if (active != null) SetActiveEra(active);
+        SelectedLayer = active?.Children.FirstOrDefault(c => c.Pixels == value.Layer)
+                        ?? value.RasterLayers().FirstOrDefault(l => l.Pixels == value.Layer)
+                        ?? value.RasterLayers().FirstOrDefault();
+    }
+
+    /// <summary>Make an era active and solo it (hide its sibling eras).</summary>
+    public void SetActiveEra(LayerNode era)
+    {
+        foreach (var e in EraLayers)
+        {
+            e.IsActiveEra = e == era;
+            e.IsVisible = e == era;
+        }
+        ActiveEra = era;
+    }
+
+    /// <summary>The list a node sits in (its folder's children, or a top-level list).</summary>
+    private ObservableCollection<LayerNode> SiblingsOf(LayerNode n) =>
+        n.Parent?.Children ?? (EraLayers.Contains(n) ? EraLayers : GlobalLayers);
+
+    // ---------------- Undoable tree edits ----------------
+
+    private void Insert(ObservableCollection<LayerNode> list, int index, LayerNode n)
+    {
+        list.Insert(Math.Clamp(index, 0, list.Count), n);
+        if (n.Parent != null) n.Parent.IsExpanded = true;
+    }
+
+    /// <summary>Puts a node into the tree as one undo step and selects it.</summary>
+    private void AddNode(ObservableCollection<LayerNode> list, int index, LayerNode n, string name)
+    {
+        DropPending();
+        var before = SelectedLayer;
+        Insert(list, index, n);
+        SelectedLayer = n;
+        Document.History.Push(new LayerCommand(name,
+            () => { list.Remove(n); SelectedLayer = before != null && Attached(before) ? before : Document.RasterLayers().FirstOrDefault(); },
+            () => { Insert(list, index, n); SelectedLayer = n; }));
+        AfterEdit(name);
+    }
+
+    private bool Attached(LayerNode n) => Document.AllNodes().Contains(n);
+
+    /// <summary>A new empty layer above the selected one (inside the selected era in the Eras view).</summary>
+    [RelayCommand]
+    private void NewLayer()
+    {
+        LayerNode? parent;
+        ObservableCollection<LayerNode> list;
+        int index;
+        if (IsErasView)
+        {
+            parent = SelectedLayer?.IsEra == true ? SelectedLayer : SelectedLayer?.Parent ?? ActiveEra;
+            if (parent == null) { NewEra(); return; }
+            list = parent.Children;
+            index = SelectedLayer != null && list.Contains(SelectedLayer) ? list.IndexOf(SelectedLayer) : 0;
+        }
+        else
+        {
+            parent = null;
+            list = GlobalLayers;
+            index = SelectedLayer != null && list.Contains(SelectedLayer) ? list.IndexOf(SelectedLayer) : 0;
+        }
+        var n = new LayerNode(NextLayerName(), LayerRole.EraMap, Colors.Transparent, parent) { Pixels = Document.NewBuffer() };
+        AddNode(list, index, n, "Add New Layer");
+    }
+
+    private string NextLayerName()
+    {
+        var used = Document.AllNodes().Select(n => n.Name).ToHashSet();
+        for (var i = 2; ; i++)
+            if (!used.Contains($"Layer {i}")) return $"Layer {i}";
+    }
+
+    [RelayCommand]
+    private void NewEra()
+    {
+        IsErasView = true;
+        var era = new LayerNode("New Era", LayerRole.EraFolder, Color.Parse("#ABA194"));
+        era.Children.Add(new LayerNode("Political Fills & Borders", LayerRole.EraMap, Colors.Transparent, era) { Pixels = Document.NewBuffer() });
+        var index = ActiveEra != null ? EraLayers.IndexOf(ActiveEra) : 0;
+        AddNode(EraLayers, Math.Max(0, index), era, "New Era");
+        SetActiveEra(era);
+        SelectedLayer = era.Children[0];
+    }
+
+    [RelayCommand]
+    private void AddGlowFx()
+    {
+        var fx = new LayerNode("Border Glow", LayerRole.Glow, Colors.Transparent) { Pixels = Document.NewBuffer() };
+        AddNode(GlobalLayers, 0, fx, "Add Glow Layer");
+        StatusMessage = "Added a Border Glow layer (the live glow effect arrives later in Phase 2)";
+    }
+
+    [RelayCommand]
+    private void DuplicateLayer(LayerNode? n)
+    {
+        n ??= SelectedLayer;
+        if (n == null) return;
+        var list = SiblingsOf(n);
+        var copy = n.Clone(n.Parent);
+        AddNode(list, list.IndexOf(n), copy, n.IsEra ? "Duplicate Era" : "Duplicate Layer");
+        if (copy.IsEra) SetActiveEra(copy);
+    }
+
+    [RelayCommand] private void MoveLayerUp() => MoveSelected(-1);
+    [RelayCommand] private void MoveLayerDown() => MoveSelected(+1);
+
+    private void MoveSelected(int dir)
+    {
+        if (SelectedLayer is not { } n) return;
+        var list = SiblingsOf(n);
+        var i = list.IndexOf(n);
+        var j = i + dir;
+        if (i < 0 || j < 0 || j >= list.Count) { StatusMessage = dir < 0 ? "Already at the top" : "Already at the bottom"; return; }
+        DropPending();
+        list.Move(i, j);
+        SelectedLayer = n;
+        Document.History.Push(new LayerCommand(dir < 0 ? "Move Layer Up" : "Move Layer Down",
+            () => { list.Move(j, i); SelectedLayer = n; },
+            () => { list.Move(i, j); SelectedLayer = n; }));
+        AfterEdit(dir < 0 ? "Moved layer up" : "Moved layer down");
+    }
+
+    [RelayCommand]
+    private void DeleteLayer(LayerNode? n)
+    {
+        n ??= SelectedLayer;
+        if (n == null) return;
+        if (n.Pixels != null && Document.RasterLayers().Count() == 1) { StatusMessage = "A map needs at least one layer"; return; }
+        if (n.IsEra && EraLayers.Count == 1 && !Document.Globals.Any(g => g.Pixels != null)) { StatusMessage = "A map needs at least one era or global layer"; return; }
+        DropPending();
+        var list = SiblingsOf(n);
+        var i = list.IndexOf(n);
+        var wasActive = n == ActiveEra;
+        void Remove()
+        {
+            list.Remove(n);
+            if (wasActive && EraLayers.Count > 0) SetActiveEra(EraLayers[Math.Clamp(i, 0, EraLayers.Count - 1)]);
+            SelectedLayer = list.Count > 0 ? list[Math.Clamp(i, 0, list.Count - 1)] : n.Parent ?? CurrentLayers.FirstOrDefault() ?? Document.RasterLayers().FirstOrDefault();
+            if (SelectedLayer is { IsEra: true } era && era.Children.FirstOrDefault(c => c.Pixels != null) is { } child) SelectedLayer = child;
+        }
+        Remove();
+        Document.History.Push(new LayerCommand(n.IsEra ? "Delete Era" : "Delete Layer",
+            () => { Insert(list, i, n); if (wasActive) SetActiveEra(n); SelectedLayer = n; },
+            Remove));
+        AfterEdit($"Deleted {(n.IsEra ? "era" : "layer")} \"{n.Name}\"");
+    }
+
+    /// <summary>Paint.NET's Merge Layer Down (Ctrl+M): the selected layer is drawn onto the one below, then removed.</summary>
+    [RelayCommand]
+    private void MergeLayerDown()
+    {
+        if (SelectedLayer is not { Pixels: { } top } n) { StatusMessage = "Select a layer to merge down"; return; }
+        var list = SiblingsOf(n);
+        var i = list.IndexOf(n);
+        if (i + 1 >= list.Count || list[i + 1].Pixels is not { } below) { StatusMessage = "There is no layer below this one to merge into"; return; }
+        var target = list[i + 1];
+        if (target.IsLocked) { StatusMessage = $"Layer \"{target.Name}\" is locked"; return; }
+        DropPending();
+        var session = new TileEditSession(below);
+        using (var paint = new SKPaint
+               {
+                   Color = new SKColor(255, 255, 255, (byte)Math.Round(n.Opacity * 2.55)),
+                   BlendMode = LayerBlend.ToSkia(n.BlendMode),
+               })
+        {
+            const int T = TileBuffer.TileSize;
+            var sampling = new SKSamplingOptions(SKFilterMode.Nearest);
+            foreach (var (tx, ty) in top.Keys())
+            {
+                session.Touch(tx, ty);
+                var tile = below.GetTile(tx, ty, true)!;
+                lock (below.SyncRoot)
+                using (var c = new SKCanvas(tile))
+                    top.DrawTileUncached(c, tx, ty, SKRect.Create(0, 0, T, T), sampling, n.IsVisible ? paint : null);
+                below.MarkDirty(tx, ty);
+            }
+        }
+        var pixels = session.Commit("Merge Layer Down");
+        void Remove() { list.Remove(n); SelectedLayer = target; }
+        Remove();
+        var parts = new List<IUndoCommand>();
+        if (pixels != null) parts.Add(pixels);
+        parts.Add(new LayerCommand("", () => { Insert(list, i, n); SelectedLayer = n; }, Remove));
+        // Undo runs the parts backwards: the layer comes back, then the pixels below are restored.
+        Document.History.Push(new CompositeCommand("Merge Layer Down", parts));
+        AfterEdit($"Merged \"{n.Name}\" into \"{target.Name}\"");
+    }
+
+    [RelayCommand] private void RenameLayer(LayerNode? n) { if ((n ?? SelectedLayer) is { } l) l.IsEditing = true; }
+    [RelayCommand] private void SetModeNormal(LayerNode? n) => SetMode(n, "Normal");
+    [RelayCommand] private void SetModeMultiply(LayerNode? n) => SetMode(n, "Multiply");
+    [RelayCommand] private void SetModeOverlay(LayerNode? n) => SetMode(n, "Overlay");
+    private void SetMode(LayerNode? n, string m) { if ((n ?? SelectedLayer) is { } l) l.BlendMode = m; }
+
+    [RelayCommand] private void SetOpacity25(LayerNode? n) => SetOp(n, 25);
+    [RelayCommand] private void SetOpacity50(LayerNode? n) => SetOp(n, 50);
+    [RelayCommand] private void SetOpacity75(LayerNode? n) => SetOp(n, 75);
+    [RelayCommand] private void SetOpacity100(LayerNode? n) => SetOp(n, 100);
+    private void SetOp(LayerNode? n, double v) { if ((n ?? SelectedLayer) is { } l) l.Opacity = v; }
+
+    [RelayCommand]
+    private void ConvertRole(LayerNode? n)
+    {
+        n ??= SelectedLayer;
+        if (n == null || n.IsEra) return;
+        n.Role = n.Role == LayerRole.Reference ? LayerRole.EraMap : LayerRole.Reference;
+        if (n.Role == LayerRole.Reference) n.Opacity = 50;
+        StatusMessage = $"{n.Name} is now {(n.Role == LayerRole.Reference ? "a Reference (.ref)" : "an Era Map Layer")}";
+    }
+
+    // ---------------- Thumbnails ----------------
+
+    private DispatcherTimer? _thumbTimer;
+
+    private void StartThumbnails()
+    {
+        if (Avalonia.Application.Current == null) return; // headless tests
+        _thumbTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => RefreshThumbnails());
+        _thumbTimer.Start();
+    }
+
+    /// <summary>Redraws the thumbnails of layers whose pixels changed (a few per tick, never while busy).</summary>
+    public void RefreshThumbnails(int max = 3)
+    {
+        if (IsBusy || _stroke != null) return;
+        foreach (var n in Document.RasterLayers().Where(l => l.ThumbVersion != l.Pixels!.Version).Take(max).ToList())
+        {
+            n.ThumbVersion = n.Pixels!.Version;
+            n.Thumbnail = DrawThumbnail(n.Pixels);
+        }
+        OnPropertyChanged(nameof(MemoryText));
+    }
+
+    private const int ThumbW = 48, ThumbH = 32;
+
+    private static Bitmap DrawThumbnail(TileBuffer px)
+    {
+        var k = Math.Min((double)ThumbW / px.Width, (double)ThumbH / px.Height);
+        int w = Math.Max(1, (int)Math.Round(px.Width * k)), h = Math.Max(1, (int)Math.Round(px.Height * k));
+        var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var fb = wb.Lock())
+        {
+            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info, fb.Address, fb.RowBytes);
+            var c = surface.Canvas;
+            c.Clear(SKColors.Transparent);
+            const int T = TileBuffer.TileSize;
+            var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+            foreach (var (tx, ty) in px.Keys())
+                px.DrawTileUncached(c, tx, ty, SKRect.Create((float)(tx * T * k), (float)(ty * T * k), (float)(T * k), (float)(T * k)), sampling);
+            c.Flush();
+        }
+        return wb;
+    }
+}

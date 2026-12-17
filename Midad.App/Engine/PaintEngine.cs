@@ -235,7 +235,8 @@ public static class PaintEngine
     }
 
     /// <summary>Reads the straight (non-premultiplied) colour of one map pixel.</summary>
-    public static SKColor Sample(TileBuffer layer, SKColor background, int x, int y, bool merged)
+    /// <summary>One pixel of a layer, not premultiplied.</summary>
+    public static SKColor Sample(TileBuffer layer, int x, int y)
     {
         if (x < 0 || y < 0 || x >= layer.Width || y >= layer.Height) return SKColors.Transparent;
         var tx = x / TileBuffer.TileSize;
@@ -250,13 +251,6 @@ public static class PaintEngine
                 var span = tile.GetPixelSpan();
                 b = span[o]; g = span[o + 1]; r = span[o + 2]; a = span[o + 3];
             }
-        }
-        if (merged)
-        {
-            // Layer (premultiplied) over the opaque background.
-            var k = 1 - a / 255.0;
-            return new SKColor((byte)Math.Round(r + background.Red * k), (byte)Math.Round(g + background.Green * k),
-                (byte)Math.Round(b + background.Blue * k), 255);
         }
         if (a == 0) return SKColors.Transparent;
         return new SKColor((byte)Math.Min(255, r * 255 / a), (byte)Math.Min(255, g * 255 / a), (byte)Math.Min(255, b * 255 / a), a);

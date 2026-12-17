@@ -155,7 +155,13 @@ public class MapCanvasControl : Control
         }
         base.OnPropertyChanged(change);
         if (change.Property == ZoomProperty && !_internalZoom) ClampOffset();
-        if (change.Property == DocumentProperty) { _needsFit = true; FitToScreen(); }
+        if (change.Property == DocumentProperty)
+        {
+            if (change.OldValue is CanvasDocument oldDoc) oldDoc.StackChanged -= InvalidateVisual;
+            if (change.NewValue is CanvasDocument newDoc) newDoc.StackChanged += InvalidateVisual;
+            _needsFit = true;
+            FitToScreen();
+        }
         if (change.Property == BoundsProperty) { if (_needsFit) FitToScreen(); else ClampOffset(); }
         if (change.Property == ToolHostProperty)
         {
@@ -384,8 +390,6 @@ public class MapCanvasControl : Control
                 canvas.DrawRect(SKRect.Create(sheet.Left, sheet.Top + 3, sheet.Width, sheet.Height), shadow);
             using (var cp = new SKPaint { Shader = Checker })
                 canvas.DrawRect(sheet, cp);
-            using (var bg = new SKPaint { Color = doc.Background })
-                canvas.DrawRect(sheet, bg);
 
             // Visible part of the map, in map pixels.
             var visL = Math.Max(0, (int)Math.Floor(-ox / s));
@@ -395,6 +399,7 @@ public class MapCanvasControl : Control
             if (visR <= visL || visB <= visT) return;
 
             canvas.Save();
+            canvas.ClipRect(sheet);
             canvas.Translate(ox, oy);
             canvas.Scale(s);
             using var paint = new SKPaint { IsAntialias = false };
@@ -408,17 +413,18 @@ public class MapCanvasControl : Control
             }
             else
             {
+                // Composited tiles (all visible layers over the background), half size below 50%.
                 var sampling = scale >= 1 ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKFilterMode.Linear);
                 const int T = TileBuffer.TileSize;
-                var layer = doc.Layer;
-                lock (layer.SyncRoot)
+                var level = scale < 0.5 ? 1 : 0;
+                lock (doc.CompositeLock)
                 {
                     for (var ty = visT / T; ty <= (visB - 1) / T; ty++)
                     for (var tx = visL / T; tx <= (visR - 1) / T; tx++)
                     {
-                        var img = layer.GetImage(tx, ty);
-                        if (img == null) continue; // never painted: costs nothing
-                        canvas.DrawImage(img, SKRect.Create(0, 0, T, T), SKRect.Create(tx * T, ty * T, T, T), sampling, paint);
+                        var img = doc.GetComposite(tx, ty, level);
+                        if (img == null) continue; // nothing there: the checkerboard shows
+                        canvas.DrawImage(img, SKRect.Create(0, 0, img.Width, img.Height), SKRect.Create(tx * T, ty * T, T, T), sampling, paint);
                     }
                 }
             }

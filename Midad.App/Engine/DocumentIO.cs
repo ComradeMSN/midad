@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Midad.Models;
 using SkiaSharp;
 
 namespace Midad.Engine;
@@ -30,7 +31,7 @@ public static class DocumentIO
         var h = codec.Info.Height;
         if (w > MaxSide || h > MaxSide) throw new InvalidDataException($"The image is {w} x {h}; Midad opens images up to {MaxSide} px on each side.");
 
-        var doc = new CanvasDocument(w, h) { Background = SKColors.Transparent };
+        var doc = CanvasDocument.ForImage(w, h, Path.GetFileNameWithoutExtension(path), out var pixels);
         var rowBytes = w * 4;
         var strip = new byte[rowBytes * T];
         var full = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -45,7 +46,7 @@ public static class DocumentIO
                 {
                     fixed (byte* p = strip) codec.GetScanlines((IntPtr)p, rows, rowBytes);
                 }
-                SliceStrip(doc.Layer, strip, w, y0 / T, rows);
+                SliceStrip(pixels, strip, w, y0 / T, rows);
                 progress?.Report((double)(y0 + rows) / h);
             }
         }
@@ -60,7 +61,7 @@ public static class DocumentIO
                 var rows = Math.Min(T, h - y0);
                 Array.Clear(strip);
                 all.Slice(y0 * rowBytes, rows * rowBytes).CopyTo(strip);
-                SliceStrip(doc.Layer, strip, w, y0 / T, rows);
+                SliceStrip(pixels, strip, w, y0 / T, rows);
                 progress?.Report((double)(y0 + rows) / h);
             }
         }
@@ -92,7 +93,7 @@ public static class DocumentIO
 
     // ---------------- PNG export ----------------
 
-    /// <summary>Writes the composited map (background + layer) as a PNG, 512 rows at a time.</summary>
+    /// <summary>Writes the composited map (background + visible layers) as a PNG, 512 rows at a time.</summary>
     public static void ExportPng(CanvasDocument doc, string path, IProgress<double>? progress = null)
     {
         int w = doc.Width, h = doc.Height;
@@ -116,12 +117,13 @@ public static class DocumentIO
             {
                 var line = new byte[1 + w * channels];
                 var sampling = new SKSamplingOptions(SKFilterMode.Nearest);
+                var stack = doc.Stack;
                 for (var y0 = 0; y0 < h; y0 += T)
                 {
                     var ty = y0 / T;
                     canvas.Clear(doc.Background);
-                    for (var tx = 0; tx < doc.Layer.TilesX; tx++)
-                        doc.Layer.DrawTileUncached(canvas, tx, ty, SKRect.Create(tx * T, 0, T, T), sampling);
+                    for (var tx = 0; tx < doc.TilesX; tx++)
+                        CanvasDocument.CompositeTile(canvas, stack, tx, ty, SKRect.Create(tx * T, 0, T, T), sampling);
                     canvas.Flush();
 
                     var px = MemoryMarshal.Cast<byte, uint>(stripBmp.GetPixelSpan());
@@ -236,35 +238,85 @@ public static class DocumentIO
     }
 
     // ---------------- .midad ----------------
+    //
+    // Version 2: manifest.json holds the layer tree (eras, then global stack, top first); every raster
+    // layer's tiles are PNGs in layers/<id>/<tx>_<ty>.png. Version 1 (one layer in layers/0) still opens.
 
-    private sealed record Manifest(string Format, int Version, int Width, int Height, string Background, List<ManifestLayer> Layers);
-    private sealed record ManifestLayer(string Name, string Folder);
+    private sealed class Manifest
+    {
+        public string Format { get; set; } = "midad";
+        public int Version { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public string Background { get; set; } = "#00000000";
+        public List<ManifestNode>? Eras { get; set; }
+        public List<ManifestNode>? Globals { get; set; }
+        public List<ManifestV1Layer>? Layers { get; set; } // version 1
+    }
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private sealed class ManifestNode
+    {
+        public string Name { get; set; } = "";
+        public string Role { get; set; } = nameof(LayerRole.EraMap);
+        public bool Visible { get; set; } = true;
+        public bool Locked { get; set; }
+        public double Opacity { get; set; } = 100;
+        public string Blend { get; set; } = "Normal";
+        public bool Expanded { get; set; } = true;
+        public bool ActiveEra { get; set; }
+        public string? Folder { get; set; }
+        public List<ManifestNode>? Children { get; set; }
+    }
+
+    private sealed record ManifestV1Layer(string Name, string Folder);
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>Saves to a temporary file first, so a failed save never damages the previous file.</summary>
     public static void SaveMidad(CanvasDocument doc, string path, IProgress<double>? progress = null)
     {
+        // Snapshot the tree first (the caller keeps the UI from changing it while saving).
+        var buffers = new List<TileBuffer>();
+        ManifestNode Describe(LayerNode n)
+        {
+            var m = new ManifestNode
+            {
+                Name = n.Name, Role = n.Role.ToString(), Visible = n.IsVisible, Locked = n.IsLocked, Opacity = n.Opacity,
+                Blend = n.BlendMode, Expanded = n.IsExpanded, ActiveEra = n.IsActiveEra,
+            };
+            if (n.Pixels != null)
+            {
+                m.Folder = $"layers/{buffers.Count}";
+                buffers.Add(n.Pixels);
+            }
+            if (n.Children.Count > 0) m.Children = n.Children.Select(Describe).ToList();
+            return m;
+        }
+        var bg = doc.Background;
+        var manifest = new Manifest
+        {
+            Version = 2, Width = doc.Width, Height = doc.Height, Background = $"#{bg.Alpha:X2}{bg.Red:X2}{bg.Green:X2}{bg.Blue:X2}",
+            Eras = doc.Eras.Select(Describe).ToList(),
+            Globals = doc.Globals.Select(Describe).ToList(),
+        };
+
         var tmp = path + ".part";
         using (var fs = File.Create(tmp))
         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
         {
-            var bg = doc.Background;
-            var manifest = new Manifest("midad", 1, doc.Width, doc.Height, $"#{bg.Alpha:X2}{bg.Red:X2}{bg.Green:X2}{bg.Blue:X2}",
-                [new ManifestLayer("Map", "layers/0")]);
             using (var e = zip.CreateEntry("manifest.json", CompressionLevel.Optimal).Open())
                 JsonSerializer.Serialize(e, manifest, Json);
 
-            var keys = doc.Layer.Keys();
+            var all = buffers.SelectMany((b, id) => b.Keys().Select(k => (id, b, k.tx, k.ty))).ToList();
             var info = new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul);
             var done = 0;
-            foreach (var chunk in keys.Chunk(64))
+            foreach (var chunk in all.Chunk(64))
             {
                 // Encode in parallel, write to the ZIP in order (PNG is already compressed).
                 var pngs = new byte[chunk.Length][];
                 Parallel.For(0, chunk.Length, i =>
                 {
-                    var bytes = doc.Layer.CopyTileBytes(chunk[i].tx, chunk[i].ty);
+                    var bytes = chunk[i].b.CopyTileBytes(chunk[i].tx, chunk[i].ty);
                     if (bytes == null) return;
                     using var img = SKImage.FromPixelCopy(info, bytes, T * 4);
                     using var data = img.Encode(SKEncodedImageFormat.Png, 100);
@@ -273,11 +325,11 @@ public static class DocumentIO
                 for (var i = 0; i < chunk.Length; i++)
                 {
                     if (pngs[i] == null) continue;
-                    using var e = zip.CreateEntry($"layers/0/{chunk[i].tx}_{chunk[i].ty}.png", CompressionLevel.NoCompression).Open();
+                    using var e = zip.CreateEntry($"layers/{chunk[i].id}/{chunk[i].tx}_{chunk[i].ty}.png", CompressionLevel.NoCompression).Open();
                     e.Write(pngs[i]);
                 }
                 done += chunk.Length;
-                progress?.Report((double)done / Math.Max(1, keys.Count));
+                progress?.Report((double)done / Math.Max(1, all.Count));
             }
         }
         File.Move(tmp, path, overwrite: true);
@@ -291,20 +343,56 @@ public static class DocumentIO
         using (var s = me.Open())
             m = JsonSerializer.Deserialize<Manifest>(s, Json) ?? throw new InvalidDataException("The manifest is empty.");
         if (m.Format != "midad") throw new InvalidDataException("This is not a Midad file.");
-        if (m.Version > 1) throw new InvalidDataException($"This file was saved by a newer Midad (format {m.Version}).");
+        if (m.Version > 2) throw new InvalidDataException($"This file was saved by a newer Midad (format {m.Version}).");
         if (m.Width is < 1 or > MaxSide || m.Height is < 1 or > MaxSide) throw new InvalidDataException("The map size in this file is not valid.");
 
         var doc = new CanvasDocument(m.Width, m.Height) { Background = SKColor.Parse(m.Background) };
-        var folder = m.Layers.Count > 0 ? m.Layers[0].Folder.TrimEnd('/') + "/" : "layers/0/";
-        var entries = zip.Entries.Where(e => e.FullName.StartsWith(folder, StringComparison.Ordinal) && e.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToList();
+        var folders = new Dictionary<string, TileBuffer>();
+        if (m.Version < 2)
+        {
+            // Version 1: one layer.
+            var name = Path.GetFileNameWithoutExtension(path);
+            var era = new LayerNode(name, LayerRole.EraFolder, CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194")));
+            var layer = new LayerNode("Map", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
+            era.Children.Add(layer);
+            doc.Eras.Add(era);
+            folders[(m.Layers is { Count: > 0 } l ? l[0].Folder : "layers/0").TrimEnd('/') + "/"] = layer.Pixels;
+        }
+        else
+        {
+            LayerNode Build(ManifestNode n, LayerNode? parent)
+            {
+                var role = Enum.TryParse<LayerRole>(n.Role, out var r) ? r : LayerRole.EraMap;
+                var node = new LayerNode(n.Name, role, role == LayerRole.EraFolder ? CanvasDocument.SKColorToColor(SKColor.Parse("#ABA194")) : Avalonia.Media.Colors.Transparent, parent)
+                {
+                    IsVisible = n.Visible, IsLocked = n.Locked, Opacity = n.Opacity, BlendMode = n.Blend, IsExpanded = n.Expanded, IsActiveEra = n.ActiveEra,
+                };
+                if (n.Folder != null)
+                {
+                    node.Pixels = doc.NewBuffer();
+                    folders[n.Folder.TrimEnd('/') + "/"] = node.Pixels;
+                }
+                foreach (var c in n.Children ?? []) node.Children.Add(Build(c, node));
+                return node;
+            }
+            foreach (var n in m.Eras ?? []) doc.Eras.Add(Build(n, null));
+            foreach (var n in m.Globals ?? []) doc.Globals.Add(Build(n, null));
+        }
+        doc.Layer = doc.RasterLayers().FirstOrDefault()?.Pixels ?? doc.Layer;
+
+        var entries = zip.Entries
+            .Where(e => e.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            .Select(e => (e, buf: folders.GetValueOrDefault(e.FullName[..(e.FullName.Length - e.Name.Length)])))
+            .Where(x => x.buf != null)
+            .ToList();
         var info = new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul);
         var done = 0;
         foreach (var chunk in entries.Chunk(64))
         {
             // ZIP reading stays on one thread; decoding runs in parallel.
-            var raw = chunk.Select(e =>
+            var raw = chunk.Select(x =>
             {
-                using var s = e.Open();
+                using var s = x.e.Open();
                 using var ms = new MemoryStream();
                 s.CopyTo(ms);
                 return ms.ToArray();
@@ -317,10 +405,11 @@ public static class DocumentIO
             });
             for (var i = 0; i < chunk.Length; i++)
             {
-                var parts = Path.GetFileNameWithoutExtension(chunk[i].Name).Split('_');
+                var parts = Path.GetFileNameWithoutExtension(chunk[i].e.Name).Split('_');
                 if (tiles[i] == null || parts.Length != 2 || !int.TryParse(parts[0], out var tx) || !int.TryParse(parts[1], out var ty)) continue;
-                if (tx < 0 || ty < 0 || tx >= doc.Layer.TilesX || ty >= doc.Layer.TilesY) continue;
-                doc.Layer.RestoreTile(tx, ty, tiles[i]);
+                var buf = chunk[i].buf!;
+                if (!buf.InRange(tx, ty)) continue;
+                buf.RestoreTile(tx, ty, tiles[i]);
             }
             done += chunk.Length;
             progress?.Report((double)done / Math.Max(1, entries.Count));

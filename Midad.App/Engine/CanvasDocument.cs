@@ -1,22 +1,33 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using Midad.Models;
 using SkiaSharp;
 
 namespace Midad.Engine;
 
 /// <summary>
-/// One open map document. Step 1.2: a solid ocean background plus one sparse raster layer.
-/// Real per-layer backing (one TileBuffer per layer node) arrives in Phase 2.
+/// One open map: its size, background colour, undo history and the layer tree (Eras view and Global
+/// Stack), where every non-folder layer owns a sparse <see cref="TileBuffer"/>.
+///
+/// Compositing (bottom to top): background colour, Global layers with the Base role, the visible eras
+/// (each era's layers bottom to top, the era's opacity multiplied in), then the other Global layers
+/// (topography, glow, cities). The composite of each 512 x 512 tile is cached for the screen, and a
+/// 1/8 overview of the whole map is kept for far-out zoom; both refresh only the tiles that change.
 /// </summary>
 public sealed class CanvasDocument : IDisposable
 {
     /// <summary>Overview is the whole map shrunk by this factor, used when zoomed out below 25%.</summary>
     public const int OverviewFactor = 8;
+    private const int T = TileBuffer.TileSize;
 
     public CanvasDocument(int width, int height)
     {
         Width = width;
         Height = height;
-        Layer = new TileBuffer(width, height);
-        Layer.TileChanged += OnTileChanged;
+        Hook(Eras);
+        Hook(Globals);
+        Layer = new TileBuffer(width, height); // replaced as soon as a layer is added and selected
     }
 
     /// <summary>Undo / redo history for this document.</summary>
@@ -24,8 +35,211 @@ public sealed class CanvasDocument : IDisposable
 
     public int Width { get; }
     public int Height { get; }
+    public int TilesX => (Width + T - 1) / T;
+    public int TilesY => (Height + T - 1) / T;
     public SKColor Background { get; set; } = SKColor.Parse("#34587C");
-    public TileBuffer Layer { get; }
+
+    /// <summary>Era folders (top of the list = top of the panel).</summary>
+    public ObservableCollection<LayerNode> Eras { get; } = new();
+    /// <summary>Layers shared by every era (top of the list = top of the panel).</summary>
+    public ObservableCollection<LayerNode> Globals { get; } = new();
+
+    /// <summary>The layer tools paint on (the selected layer's pixels).</summary>
+    public TileBuffer Layer { get; set; }
+
+    /// <summary>A new empty layer buffer of this map's size.</summary>
+    public TileBuffer NewBuffer() => new(Width, Height);
+
+    /// <summary>Raised (UI thread) when the layer stack or a layer's look changed: redraw everything.</summary>
+    public event Action? StackChanged;
+
+    // ---------------- Layer tree ----------------
+
+    private readonly HashSet<LayerNode> _hooked = new();
+    private readonly HashSet<TileBuffer> _attached = new();
+
+    private void Hook(ObservableCollection<LayerNode> list)
+    {
+        list.CollectionChanged += OnListChanged;
+        foreach (var n in list) HookNode(n);
+    }
+
+    private void HookNode(LayerNode n)
+    {
+        if (_hooked.Add(n))
+        {
+            n.PropertyChanged += OnNodeChanged;
+            Hook(n.Children);
+        }
+        if (n.Pixels is { } b && _attached.Add(b)) b.TileChanged += OnTileChanged;
+    }
+
+    private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems != null) foreach (LayerNode n in e.NewItems) HookNode(n);
+        RebuildStack();
+    }
+
+    private static readonly HashSet<string> LookProps = [nameof(LayerNode.IsVisible), nameof(LayerNode.Opacity), nameof(LayerNode.BlendMode), nameof(LayerNode.Role)];
+
+    private void OnNodeChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != null && LookProps.Contains(e.PropertyName)) RebuildStack();
+    }
+
+    /// <summary>Every node, folders included, top to bottom as shown in the panel.</summary>
+    public IEnumerable<LayerNode> AllNodes()
+    {
+        IEnumerable<LayerNode> Walk(IEnumerable<LayerNode> list)
+        {
+            foreach (var n in list)
+            {
+                yield return n;
+                foreach (var c in Walk(n.Children)) yield return c;
+            }
+        }
+        return Walk(Eras).Concat(Walk(Globals));
+    }
+
+    public IEnumerable<LayerNode> RasterLayers() => AllNodes().Where(n => n.Pixels != null);
+
+    /// <summary>Raster layers in drawing order (bottom first), with their effective opacity; hidden ones included.</summary>
+    public List<(LayerNode Node, double Opacity, bool Visible)> DrawOrder()
+    {
+        var result = new List<(LayerNode, double, bool)>();
+        void Add(LayerNode n, double parentOpacity, bool parentVisible)
+        {
+            var op = parentOpacity * n.Opacity / 100.0;
+            var vis = parentVisible && n.IsVisible;
+            if (n.Pixels != null) result.Add((n, op, vis));
+            for (var i = n.Children.Count - 1; i >= 0; i--) Add(n.Children[i], op, vis);
+        }
+        for (var i = Globals.Count - 1; i >= 0; i--) if (Globals[i].Role == LayerRole.Base) Add(Globals[i], 1, true);
+        for (var i = Eras.Count - 1; i >= 0; i--) Add(Eras[i], 1, true);
+        for (var i = Globals.Count - 1; i >= 0; i--) if (Globals[i].Role != LayerRole.Base) Add(Globals[i], 1, true);
+        return result;
+    }
+
+    /// <summary>What gets drawn, bottom first. Rebuilt on the UI thread; readers just take the array.</summary>
+    public RenderLayer[] Stack { get; private set; } = [];
+
+    /// <summary>Recomputes <see cref="Stack"/> after the tree or a layer's visibility / opacity / mode changed.</summary>
+    public void RebuildStack()
+    {
+        var stack = DrawOrder()
+            .Where(l => l.Visible && l.Opacity > 0)
+            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode)))
+            .ToArray();
+        if (stack.SequenceEqual(Stack)) return;
+        Stack = stack;
+        lock (_cacheLock)
+        {
+            foreach (var img in _cache.Values) img.Dispose();
+            _cache.Clear();
+            _cacheOrder.Clear();
+            _cacheBytes = 0;
+        }
+        lock (_overviewDirty) _overviewDirtyAll = true;
+        StackChanged?.Invoke();
+    }
+
+    // ---------------- Compositing ----------------
+
+    /// <summary>
+    /// Draws every visible layer's tile (tx, ty) into dst (no background). The canvas should already
+    /// hold what is underneath (the background colour). Returns false when no layer has pixels there.
+    /// </summary>
+    public static bool CompositeTile(SKCanvas canvas, RenderLayer[] stack, int tx, int ty, SKRect dst, SKSamplingOptions sampling)
+    {
+        var any = false;
+        using var paint = new SKPaint();
+        foreach (var l in stack)
+        {
+            paint.Color = new SKColor(255, 255, 255, l.Alpha);
+            paint.BlendMode = l.Blend;
+            any |= l.Buffer.DrawTileUncached(canvas, tx, ty, dst, sampling, l.Alpha == 255 && l.Blend == SKBlendMode.SrcOver ? null : paint);
+        }
+        return any;
+    }
+
+    private readonly object _cacheLock = new();
+
+    /// <summary>Hold this while drawing images from <see cref="GetComposite"/>, so none is freed mid-draw.</summary>
+    public object CompositeLock => _cacheLock;
+    private readonly Dictionary<(int tx, int ty, int level), SKImage> _cache = new();
+    private readonly Queue<(int tx, int ty, int level)> _cacheOrder = new();
+    private long _cacheBytes;
+    private const long CacheLimit = 320L << 20; // screen tiles kept composited
+
+    /// <summary>
+    /// The composited tile for the screen: level 0 = full size, 1 = half size (zoom below 50%).
+    /// Null when nothing (not even a background) covers it.
+    /// </summary>
+    public SKImage? GetComposite(int tx, int ty, int level)
+    {
+        var key = (tx, ty, level);
+        lock (_cacheLock)
+            if (_cache.TryGetValue(key, out var hit)) return hit;
+
+        var stack = Stack;
+        var size = T >> level;
+        var bmp = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+        bool any;
+        using (var c = new SKCanvas(bmp))
+        {
+            c.Clear(Background);
+            any = CompositeTile(c, stack, tx, ty, SKRect.Create(0, 0, size, size),
+                level == 0 ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        }
+        if (!any && Background.Alpha == 0) { bmp.Dispose(); return null; }
+        bmp.SetImmutable();
+        var img = SKImage.FromBitmap(bmp);
+        bmp.Dispose();
+        lock (_cacheLock)
+        {
+            if (stack != Stack) return img; // the stack changed meanwhile: use once, do not keep (leaks one frame's image to the GC)
+            if (_cache.Remove(key, out var old)) { old.Dispose(); _cacheBytes -= (long)size * size * 4; }
+            _cache[key] = img;
+            _cacheOrder.Enqueue(key);
+            _cacheBytes += (long)size * size * 4;
+            while (_cacheBytes > CacheLimit && _cacheOrder.TryDequeue(out var k))
+                if (_cache.Remove(k, out var gone))
+                {
+                    _cacheBytes -= (long)(T >> k.level) * (T >> k.level) * 4;
+                    gone.Dispose();
+                }
+        }
+        return img;
+    }
+
+    private void OnTileChanged(int tx, int ty)
+    {
+        lock (_cacheLock)
+            for (var level = 0; level < 2; level++)
+                if (_cache.Remove((tx, ty, level), out var img))
+                {
+                    _cacheBytes -= (long)(T >> level) * (T >> level) * 4;
+                    img.Dispose();
+                }
+        lock (_overviewDirty) _overviewDirty.Add((tx, ty));
+    }
+
+    /// <summary>The merged colour of one map pixel (background and all visible layers), not premultiplied.</summary>
+    public SKColor SampleMerged(int x, int y)
+    {
+        if (x < 0 || y < 0 || x >= Width || y >= Height) return SKColors.Transparent;
+        using var bmp = new SKBitmap(new SKImageInfo(1, 1, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+        using (var c = new SKCanvas(bmp))
+        {
+            c.Clear(Background);
+            int tx = x / T, ty = y / T;
+            c.Translate(tx * T - x, ty * T - y);
+            CompositeTile(c, Stack, tx, ty, SKRect.Create(0, 0, T, T), new SKSamplingOptions(SKFilterMode.Nearest));
+        }
+        return bmp.GetPixel(0, 0);
+    }
+
+    // ---------------- Overview ----------------
 
     private SKBitmap? _overviewBmp;
     private SKImage? _overview;
@@ -33,55 +247,47 @@ public sealed class CanvasDocument : IDisposable
     private readonly HashSet<(int tx, int ty)> _overviewDirty = new();
     private bool _overviewDirtyAll = true;
 
-    private void OnTileChanged(int tx, int ty)
-    {
-        lock (_overviewDirty) _overviewDirty.Add((tx, ty));
-    }
-
     /// <summary>
-    /// Downscaled copy of the whole layer for far-out zoom. Built once, then only the
-    /// tiles that changed since the last frame are redrawn into it.
+    /// Downscaled composite of the whole map for far-out zoom. Built once, then only the tiles that
+    /// changed since the last frame are redrawn into it.
     /// </summary>
     public SKImage GetOverview()
     {
         lock (_overviewLock)
         {
             List<(int tx, int ty)> dirty;
+            bool all;
             lock (_overviewDirty)
             {
                 dirty = _overviewDirty.ToList();
                 _overviewDirty.Clear();
+                all = _overviewDirtyAll;
+                _overviewDirtyAll = false;
             }
-            if (_overview != null && !_overviewDirtyAll && dirty.Count == 0) return _overview;
+            if (_overview != null && !all && dirty.Count == 0) return _overview;
 
-            if (_overviewBmp == null)
-            {
-                _overviewBmp = new SKBitmap(new SKImageInfo(Math.Max(1, Width / OverviewFactor), Math.Max(1, Height / OverviewFactor),
-                    SKColorType.Bgra8888, SKAlphaType.Premul));
-                _overviewDirtyAll = true;
-            }
+            _overviewBmp ??= new SKBitmap(new SKImageInfo(Math.Max(1, Width / OverviewFactor), Math.Max(1, Height / OverviewFactor),
+                SKColorType.Bgra8888, SKAlphaType.Premul));
 
-            const int T = TileBuffer.TileSize;
             const int S = T / OverviewFactor; // one tile = 64 overview pixels
             var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+            var stack = Stack;
             using (var c = new SKCanvas(_overviewBmp))
-            lock (Layer.SyncRoot)
             {
                 IEnumerable<(int tx, int ty)> todo = dirty;
-                if (_overviewDirtyAll)
+                if (all)
                 {
-                    c.Clear(SKColors.Transparent);
-                    todo = Layer.Keys();
-                    _overviewDirtyAll = false;
+                    c.Clear(Background);
+                    todo = stack.SelectMany(l => l.Buffer.Keys()).Distinct().ToList();
                 }
                 foreach (var (tx, ty) in todo)
                 {
                     var dst = SKRect.Create(tx * S, ty * S, S, S);
                     c.Save();
                     c.ClipRect(dst);
-                    c.Clear(SKColors.Transparent);
+                    c.Clear(Background);
+                    CompositeTile(c, stack, tx, ty, dst, sampling);
                     c.Restore();
-                    Layer.DrawTileUncached(c, tx, ty, dst, sampling);
                 }
             }
             _overviewBmp.NotifyPixelsChanged();
@@ -91,13 +297,36 @@ public sealed class CanvasDocument : IDisposable
         }
     }
 
+    // ---------------- New maps ----------------
+
+    /// <summary>A map made of one image: one era named after the file, holding one layer.</summary>
+    public static CanvasDocument ForImage(int width, int height, string name, out TileBuffer pixels)
+    {
+        var doc = new CanvasDocument(width, height) { Background = SKColors.Transparent };
+        var era = new LayerNode(name, LayerRole.EraFolder, SKColorToColor(SKColor.Parse("#ABA194")));
+        var layer = new LayerNode(name, LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = pixels = doc.NewBuffer() };
+        era.Children.Add(layer);
+        doc.Eras.Add(era);
+        doc.Layer = pixels;
+        return doc;
+    }
+
+    internal static Avalonia.Media.Color SKColorToColor(SKColor c) => Avalonia.Media.Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
+
     /// <summary>
     /// A demo continent drawn with hard (non anti-aliased) edges, so zoom, pan, the pixel grid
-    /// and sparse tiles can be tested before the painting tools exist.
+    /// and sparse tiles can be tested before a real map is opened.
     /// </summary>
     public static CanvasDocument CreateDemo(int width, int height)
     {
         var doc = new CanvasDocument(width, height);
+        var era = new LayerNode("1945", LayerRole.EraFolder, SKColorToColor(SKColor.Parse("#ABA194")));
+        var map = new LayerNode("Political Fills & Borders", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
+        era.Children.Add(map);
+        doc.Eras.Add(era);
+        doc.Globals.Add(new LayerNode("Topography", LayerRole.Topography, Avalonia.Media.Colors.Transparent) { Pixels = doc.NewBuffer() });
+        doc.Layer = map.Pixels!;
+
         var sx = width / 1600f;
         var sy = height / 800f;
         SKPath Shape(params float[] pts)
@@ -139,7 +368,12 @@ public sealed class CanvasDocument : IDisposable
 
     public void Dispose()
     {
-        Layer.Dispose();
+        foreach (var b in _attached) b.Dispose();
+        lock (_cacheLock)
+        {
+            foreach (var img in _cache.Values) img.Dispose();
+            _cache.Clear();
+        }
         _overview?.Dispose();
         _overviewBmp?.Dispose();
     }

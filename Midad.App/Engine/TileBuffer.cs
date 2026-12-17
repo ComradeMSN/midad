@@ -138,20 +138,35 @@ public sealed class TileBuffer : IDisposable
         }
     }
 
-    /// <summary>Draws one tile without caching a snapshot (used for the overview).</summary>
-    public void DrawTileUncached(SKCanvas canvas, int tx, int ty, SKRect dst, SKSamplingOptions sampling)
+    /// <summary>Draws one tile without caching a snapshot (compositing, overview, export). Returns false if the tile is empty.</summary>
+    public bool DrawTileUncached(SKCanvas canvas, int tx, int ty, SKRect dst, SKSamplingOptions sampling, SKPaint? paint = null)
     {
         lock (SyncRoot)
         {
             if (_images.TryGetValue((tx, ty), out var cached))
             {
-                canvas.DrawImage(cached, SKRect.Create(0, 0, TileSize, TileSize), dst, sampling);
-                return;
+                canvas.DrawImage(cached, SKRect.Create(0, 0, TileSize, TileSize), dst, sampling, paint);
+                return true;
             }
-            if (!_tiles.TryGetValue((tx, ty), out var t)) return;
+            if (!_tiles.TryGetValue((tx, ty), out var t)) return false;
             using var img = SKImage.FromPixels(t.PeekPixels()); // wraps the pixels, no copy
-            canvas.DrawImage(img, SKRect.Create(0, 0, TileSize, TileSize), dst, sampling);
+            canvas.DrawImage(img, SKRect.Create(0, 0, TileSize, TileSize), dst, sampling, paint);
+            return true;
         }
+    }
+
+    /// <summary>A full copy of this layer's pixels (for Duplicate Layer / Clone Era).</summary>
+    public TileBuffer Clone()
+    {
+        var copy = new TileBuffer(Width, Height);
+        lock (SyncRoot)
+            foreach (var (key, t) in _tiles)
+            {
+                var n = new SKBitmap(t.Info);
+                t.GetPixelSpan().CopyTo(n.GetPixelSpan());
+                copy._tiles[key] = n;
+            }
+        return copy;
     }
 
     /// <summary>Frees tiles whose pixels are all fully transparent.</summary>
