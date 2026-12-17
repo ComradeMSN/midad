@@ -48,7 +48,7 @@ public partial class LayerNode : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(GroupBrush), nameof(HasGroup), nameof(GroupTip))] private int _group;
     public bool HasGroup => Group != 0;
     private static readonly string[] GroupColors = ["#E0A030", "#4FB0E0", "#D05AA0", "#60C060", "#B080F0", "#E06050"];
-    public IBrush GroupBrush => new SolidColorBrush(Color.Parse(GroupColors[(Math.Max(1, Group) - 1) % GroupColors.Length]));
+    public IBrush GroupBrush => new SolidColorBrush(Color.Parse(Group == 0 ? "#3D3D3D" : GroupColors[(Group - 1) % GroupColors.Length]));
     public string IconTip => IsEra ? (IsExpanded ? "Click to fold this era" : "Click to open this era") : "Layer";
     public string GroupTip => $"Group {Group}: only one layer with this colour mark is shown at a time. Right-click to leave the group.";
 
