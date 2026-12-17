@@ -82,11 +82,20 @@ public sealed class UndoHistory
     /// <summary>The step Ctrl+Z would undo next.</summary>
     public IUndoCommand? Last => _undo.Last?.Value;
 
+    /// <summary>Steps that are done, oldest first.</summary>
+    public IReadOnlyList<IUndoCommand> Done => _undo.ToList();
+    /// <summary>Steps that were undone, the next one to redo first.</summary>
+    public IReadOnlyList<IUndoCommand> Undone => _redo.ToList();
+
+    /// <summary>Raised after any push, undo or redo (for the History panel).</summary>
+    public event Action? Changed;
+
     public void Push(IUndoCommand cmd)
     {
         _undo.AddLast(cmd);
         if (_undo.Count > MaxSteps) _undo.RemoveFirst();
         _redo.Clear();
+        Changed?.Invoke();
     }
 
     public IUndoCommand? Undo()
@@ -95,6 +104,7 @@ public sealed class UndoHistory
         _undo.RemoveLast();
         node.Value.Undo();
         _redo.Push(node.Value);
+        Changed?.Invoke();
         return node.Value;
     }
 
@@ -103,6 +113,7 @@ public sealed class UndoHistory
         if (!_redo.TryPop(out var cmd)) return null;
         cmd.Redo();
         _undo.AddLast(cmd);
+        Changed?.Invoke();
         return cmd;
     }
 }

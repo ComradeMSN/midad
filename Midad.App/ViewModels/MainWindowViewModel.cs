@@ -60,6 +60,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SetActiveEra(EraLayers[0]);
         SyncEditorFromColor();
         StartThumbnails();
+        WatchHistory();
     }
 
     // ---------------- Tools ----------------

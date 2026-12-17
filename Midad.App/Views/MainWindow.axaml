@@ -23,6 +23,25 @@
       <Setter Property="Background" Value="{StaticResource ActiveEraBrush}" />
       <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
     </Style>
+    <!-- Tooltips open above buttons, never on top of the neighbouring icons -->
+    <Style Selector="Button.flat, ToggleButton.flat, RadioButton.seg">
+      <Setter Property="ToolTip.Placement" Value="Top" />
+      <Setter Property="ToolTip.VerticalOffset" Value="-4" />
+    </Style>
+    <Style Selector="ListBox.history ListBoxItem">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="8,3" />
+    </Style>
+    <!-- "Normal" mode tags show only while the mouse is over the row, to leave room for the name -->
+    <Style Selector="TextBlock.modetag.normal">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.row:pointerover TextBlock.modetag.normal">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="TextBlock.modetag.folder">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="StackPanel.opt">
       <Setter Property="Orientation" Value="Horizontal" />
       <Setter Property="Spacing" Value="4" />
@@ -36,6 +55,27 @@
     <!-- Row 1: menu and language switcher -->
     <Border Grid.Row="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
       <DockPanel>
+        <Button DockPanel.Dock="Right" Name="HistoryButton" Classes="flat" Width="22" Height="20" Margin="0,2,6,2" ToolTip.Tip="History (F6): every step since the map was opened. Click a step to go back or forward to it.">
+          <Path Classes="icon" Data="{x:Static m:Icons.History}" />
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <DockPanel Width="260" Height="420">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Margin="2,0,2,4">
+                  <TextBlock Text="History" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="flat" ToolTip.Tip="Undo everything (back to the opened map)" Command="{Binding UndoAllCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Undo}" /></Button>
+                  <Button Grid.Column="2" Classes="flat" ToolTip.Tip="Redo everything" Command="{Binding RedoAllCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Redo}" /></Button>
+                </Grid>
+                <ListBox Name="HistoryList" Classes="history" ItemsSource="{Binding HistoryItems}" SelectedItem="{Binding CurrentHistory, Mode=OneWay}" Tapped="HistoryList_Tapped">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" Opacity="{Binding TextOpacity}" FontStyle="{Binding IsUndone, Converter={x:Static c:BoolToItalic.Instance}}" />
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
         <Border DockPanel.Dock="Right" Margin="0,2,6,2" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
           <StackPanel Orientation="Horizontal">
             <RadioButton Classes="seg" GroupName="lang" Content="ENG" IsChecked="{Binding IsEnglish}" />
@@ -71,6 +111,11 @@
             <Separator />
             <MenuItem Header="Fit to Screen" InputGesture="Ctrl+0" Command="{Binding FitToScreenCommand}" />
             <MenuItem Header="Actual Size 100%" InputGesture="Ctrl+1" Command="{Binding ActualSizeCommand}" />
+            <Separator />
+            <MenuItem Header="Tools and Colors Panel" InputGesture="F5" Command="{Binding ToggleToolsPanelCommand}" />
+            <MenuItem Header="History" InputGesture="F6" Click="History_Click" />
+            <MenuItem Header="Layers Panel" InputGesture="F7" Command="{Binding ToggleLayersPanelCommand}" />
+            <MenuItem Header="Full Screen" InputGesture="F11" Click="FullScreen_Click" />
           </MenuItem>
           <MenuItem Header="_Layers">
             <MenuItem Header="Add New Layer" InputGesture="Ctrl+Shift+N" Command="{Binding NewLayerCommand}" />
@@ -100,16 +145,16 @@
     <Border Grid.Row="1" Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
       <DockPanel Margin="4,0">
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
-          <Button Classes="flat" ToolTip.Tip="New (Ctrl+N)" Command="{Binding NotYetCommand}" CommandParameter="New document"><Path Classes="icon" Data="{x:Static m:Icons.New}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="New map (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="New document"><Path Classes="icon" Data="{x:Static m:Icons.New}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Open (Ctrl+O)" Click="Open_Click"><Path Classes="icon" Data="{x:Static m:Icons.Open}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Save (Ctrl+S)" Click="Save_Click"><Path Classes="icon" Data="{x:Static m:Icons.Save}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="4,0" />
           <Button Classes="flat" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding UndoCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Undo}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Redo (Ctrl+Y)" Command="{Binding RedoCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Redo}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="4,0" />
-          <Button Classes="flat" ToolTip.Tip="Cut (Ctrl+X)" Command="{Binding NotYetCommand}" CommandParameter="Cut"><Path Classes="icon" Data="{x:Static m:Icons.Cut}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Copy (Ctrl+C)" Command="{Binding NotYetCommand}" CommandParameter="Copy"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
-          <Button Classes="flat" ToolTip.Tip="Paste (Ctrl+V)" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)"><Path Classes="icon" Data="{x:Static m:Icons.Paste}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Cut (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Cut"><Path Classes="icon" Data="{x:Static m:Icons.Cut}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Copy (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Copy"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
+          <Button Classes="flat" ToolTip.Tip="Paste (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Paste as .ref (Phase 2)"><Path Classes="icon" Data="{x:Static m:Icons.Paste}" /></Button>
           <Button Classes="flat" ToolTip.Tip="Deselect (Ctrl+D)" Command="{Binding DeselectCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Deselect}" /></Button>
           <Rectangle Width="1" Height="18" Fill="{StaticResource EdgeBrush}" Margin="6,0" />
           <Path Classes="icon" Data="{Binding SelectedTool.Icon}" Margin="2,0,4,0" />
@@ -267,7 +312,7 @@
               <Path Data="M4,3 L12,2 L16,6 L22,4 L28,8 L24,12 L14,13 L8,10 L3,8 Z" Fill="#ABA194" Stroke="#000000" StrokeThickness="0.5" />
             </Border>
             <TextBlock Text="{Binding DocTitle}" VerticalAlignment="Center" />
-            <Button Classes="flat" Width="18" Height="18" ToolTip.Tip="Close" Command="{Binding NotYetCommand}" CommandParameter="Close document">
+            <Button Classes="flat" Width="18" Height="18" ToolTip.Tip="Close map (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Close document">
               <Path Classes="icon" Data="{x:Static m:Icons.Close}" StrokeThickness="1.1" />
             </Button>
           </StackPanel>
@@ -276,14 +321,25 @@
     </Border>
 
     <!-- Row 4: docks and canvas -->
-    <Grid Grid.Row="3" ColumnDefinitions="215,*,250">
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto">
+
+      <!-- Collapsed docks leave a thin strip with a button to bring them back -->
+      <Border Grid.Column="0" Width="18" IsVisible="{Binding ToolsPanelCollapsed}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,1,0">
+        <Button Classes="flat" Width="16" Height="40" VerticalAlignment="Top" Margin="0,6,0,0" ToolTip.Tip="Show Tools and Colors (F5)" Command="{Binding ToggleToolsPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseRight}" /></Button>
+      </Border>
+      <Border Grid.Column="2" Width="18" IsVisible="{Binding LayersPanelCollapsed}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
+        <Button Classes="flat" Width="16" Height="40" VerticalAlignment="Top" Margin="0,6,0,0" ToolTip.Tip="Show Layers (F7)" Command="{Binding ToggleLayersPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseLeft}" /></Button>
+      </Border>
 
       <!-- Left dock: Tools above Colors -->
-      <Border Grid.Column="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,1,0">
+      <Border Grid.Column="0" Width="215" IsVisible="{Binding ShowToolsPanel}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,1,0">
         <StackPanel>
           <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="6,4,6,6">
             <StackPanel>
-              <TextBlock Text="Tools" Classes="lbl" Margin="0,0,0,4" />
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                <TextBlock Text="Tools" Classes="lbl" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="flat" Width="18" Height="18" ToolTip.Tip="Hide this panel (F5)" Command="{Binding ToggleToolsPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseLeft}" /></Button>
+              </Grid>
               <ItemsControl ItemsSource="{Binding Tools}" HorizontalAlignment="Left">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate><UniformGrid Columns="5" Rows="2" /></ItemsPanelTemplate>
@@ -292,7 +348,7 @@
                   <DataTemplate>
                     <ToggleButton Classes="flat tool" IsChecked="{Binding IsSelected, Mode=OneWay}" ToolTip.Tip="{Binding Tip}"
                                   Command="{Binding $parent[ItemsControl].DataContext.SelectToolCommand}" CommandParameter="{Binding}">
-                      <Path Classes="icon" Data="{Binding Icon}" />
+                      <Viewbox Width="21" Height="21"><Path Classes="icon" Data="{Binding Icon}" /></Viewbox>
                     </ToggleButton>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -361,29 +417,35 @@
       <c:MapCanvasControl Grid.Column="1" Name="MapCanvas" Document="{Binding Document}" ToolHost="{Binding ToolHost}" Zoom="{Binding Zoom, Mode=TwoWay}" />
 
       <!-- Right dock: GIMP-style layer panel -->
-      <Border Grid.Column="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
+      <Border Grid.Column="2" Width="300" IsVisible="{Binding ShowLayersPanel}" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1,0,0,0">
         <DockPanel>
           <Border DockPanel.Dock="Top" Height="28" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="4,3">
+            <DockPanel>
+            <Button DockPanel.Dock="Right" Classes="flat" Width="18" Height="20" Margin="3,0,0,0" ToolTip.Tip="Hide this panel (F7)" Command="{Binding ToggleLayersPanelCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CollapseRight}" /></Button>
             <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <Grid ColumnDefinitions="*,*">
                 <RadioButton Classes="seg" GroupName="view" Content="Eras" IsChecked="{Binding IsErasView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
                 <RadioButton Grid.Column="1" Classes="seg" GroupName="view" Content="Global Stack" IsChecked="{Binding IsGlobalView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
               </Grid>
             </Border>
+            </DockPanel>
           </Border>
 
           <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,96,Auto,*" Margin="6,4" IsEnabled="{Binding HasSelectedLayer}">
             <TextBlock Classes="lbl" Text="Mode" />
-            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:MainWindowViewModel.BlendModes}" SelectedItem="{Binding SelectedLayer.BlendMode}" />
-            <TextBlock Grid.Column="2" Classes="lbl" Text="Opacity" Margin="8,0,4,0" />
-            <c:PercentBar Grid.Column="3" Width="NaN" HorizontalAlignment="Stretch" Value="{Binding SelectedLayer.Opacity}" />
+            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:MainWindowViewModel.BlendModes}" SelectedItem="{Binding SelectedLayer.BlendMode}"
+                      ToolTip.Tip="How this layer mixes with the layers under it. Multiply darkens (for hill shading)." />
+            <TextBlock Grid.Column="2" Classes="lbl" Text="Opacity" Margin="8,0,4,0" Background="Transparent" Cursor="IBeam" PointerPressed="LayerOpacityLabel_Pressed"
+                       ToolTip.Tip="Click to type the layer's opacity" />
+            <c:PercentBar Grid.Column="3" Name="LayerOpacityBar" Width="NaN" HorizontalAlignment="Stretch" Value="{Binding SelectedLayer.Opacity}"
+                          ToolTip.Tip="Layer opacity: click or drag to set, wheel to step, double-click to type a number" />
           </Grid>
 
           <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
               <Button Classes="flat" ToolTip.Tip="Add New Layer (Ctrl+Shift+N): an empty layer above the selected one" Command="{Binding NewLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewLayer}" /></Button>
               <Button Classes="flat" ToolTip.Tip="New Era: a new era folder with one empty layer" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
-              <Button Classes="flat" ToolTip.Tip="Add Glow FX" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
+              <Button Classes="flat" ToolTip.Tip="Add a Border Glow layer (the live glow effect comes later)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+M): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Move Layer Up" Command="{Binding MoveLayerUpCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MoveUp}" /></Button>
@@ -392,6 +454,7 @@
             </StackPanel>
           </Border>
 
+          <Panel>
           <TreeView Name="LayerTree" Classes="layers" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding CurrentLayers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" Background="Transparent">
             <TreeView.ItemTemplate>
               <TreeDataTemplate ItemsSource="{Binding Children}">
@@ -419,7 +482,7 @@
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid ColumnDefinitions="22,30,20,*,Auto,22" Margin="0,0,4,0">
-                    <ToggleButton Classes="flat" Width="20" Height="20" IsChecked="{Binding IsVisible}" ToolTip.Tip="Visible">
+                    <ToggleButton Classes="flat" Width="20" Height="20" IsChecked="{Binding IsVisible}" ToolTip.Tip="{Binding EyeTip}">
                       <Path Classes="icon" Data="{Binding EyeIcon}" />
                     </ToggleButton>
                     <Border Grid.Column="1" Width="26" Height="18" Background="{StaticResource CheckerBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1">
@@ -430,14 +493,16 @@
                     </Border>
                     <Path Grid.Column="2" Classes="icon" Data="{Binding Icon}" HorizontalAlignment="Center" />
                     <Panel Grid.Column="3" Margin="4,0,0,0" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" IsVisible="{Binding !IsEditing}" TextTrimming="CharacterEllipsis" DoubleTapped="LayerName_DoubleTapped" Background="Transparent" />
+                      <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" IsVisible="{Binding !IsEditing}" TextTrimming="CharacterEllipsis" DoubleTapped="LayerName_DoubleTapped" Background="Transparent" />
                       <TextBox Classes="num" Text="{Binding Name}" IsVisible="{Binding IsEditing}" KeyDown="Rename_KeyDown" LostFocus="Rename_LostFocus" PropertyChanged="Rename_PropertyChanged" />
                     </Panel>
                     <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
                       <TextBlock Text="{Binding RoleSuffix}" FontSize="10" Foreground="#7A7A7A" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding ModeTag}" IsVisible="{Binding HasModeTag}" FontSize="10" Foreground="#8FB3D9" VerticalAlignment="Center" />
+                      <TextBlock Classes="modetag" Classes.normal="{Binding !HasModeTag}" Classes.folder="{Binding IsEra}" Text="{Binding ModeTag}" FontSize="10" Foreground="{Binding ModeBrush}" VerticalAlignment="Center"
+                                 Background="Transparent" Cursor="Hand" DoubleTapped="ModeTag_DoubleTapped"
+                                 ToolTip.Tip="Blend mode. Double-click to switch between Normal and Multiply." />
                     </StackPanel>
-                    <ToggleButton Grid.Column="5" Classes="flat" Width="20" Height="20" IsChecked="{Binding IsLocked}" ToolTip.Tip="Lock">
+                    <ToggleButton Grid.Column="5" Classes="flat" Width="20" Height="20" IsChecked="{Binding IsLocked}" ToolTip.Tip="{Binding LockTip}">
                       <Path Classes="icon" Data="{Binding LockIcon}" />
                     </ToggleButton>
                   </Grid>
@@ -445,6 +510,11 @@
               </TreeDataTemplate>
             </TreeView.ItemTemplate>
           </TreeView>
+          <Canvas Name="DropOverlay" IsHitTestVisible="False">
+            <Border Name="DropLine" Height="2" Background="{StaticResource AccentBrush}" IsVisible="False" />
+            <Border Name="DropBox" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" IsVisible="False" />
+          </Canvas>
+          </Panel>
         </DockPanel>
       </Border>
     </Grid>

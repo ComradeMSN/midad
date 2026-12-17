@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Controls.Primitives;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Midad.Models;
 using Midad.ViewModels;
 
@@ -17,6 +19,10 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
+        LayerTree.AddHandler(PointerPressedEvent, LayerTree_PointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        LayerTree.AddHandler(PointerMovedEvent, LayerTree_PointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        LayerTree.AddHandler(PointerReleasedEvent, LayerTree_PointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        LayerTree.AddHandler(PointerCaptureLostEvent, (_, _) => EndLayerDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
         Loaded += (_, _) => ReassertSelection();
         MapCanvas.CursorMoved += p => Vm?.UpdateCursor(p?.X, p?.Y);
         MapCanvas.AltUsedWithMouse += () => _altUsedWithMouse = true;
@@ -100,6 +106,10 @@ public partial class MainWindow : Window
 
         switch (e.Key)
         {
+            case Key.F5: vm.ToggleToolsPanelCommand.Execute(null); break;
+            case Key.F6: ShowHistory(); break;
+            case Key.F7: vm.ToggleLayersPanelCommand.Execute(null); break;
+            case Key.F11: ToggleFullScreen(); break;
             case Key.Space: MapCanvas.SpaceHeld = true; break;
             case Key.Enter: vm.EnterPressed(); break;
             case Key.Escape: vm.CancelPending(); break;
@@ -248,5 +258,126 @@ public partial class MainWindow : Window
             case "convert": vm.ConvertRoleCommand.Execute(n); break;
             case "delete": vm.DeleteLayerCommand.Execute(n); break;
         }
+    }
+
+    // ----- History, full screen -----
+
+    private void ShowHistory() => HistoryButton.Flyout?.ShowAt(HistoryButton);
+    private void History_Click(object? sender, RoutedEventArgs e) => ShowHistory();
+
+    private void HistoryList_Tapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is StyledElement { DataContext: HistoryEntry h }) Vm?.JumpToHistory(h);
+    }
+
+    private WindowState _stateBeforeFullScreen = WindowState.Maximized;
+
+    private void ToggleFullScreen()
+    {
+        if (WindowState == WindowState.FullScreen) WindowState = _stateBeforeFullScreen;
+        else
+        {
+            _stateBeforeFullScreen = WindowState;
+            WindowState = WindowState.FullScreen;
+        }
+    }
+
+    private void FullScreen_Click(object? sender, RoutedEventArgs e) => ToggleFullScreen();
+
+    // ----- Layer panel: opacity box, mode tag, drag and drop -----
+
+    private void LayerOpacityLabel_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        LayerOpacityBar.BeginEdit();
+        e.Handled = true;
+    }
+
+    private void ModeTag_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: LayerNode n }) Vm?.ToggleMultiply(n);
+        e.Handled = true;
+    }
+
+    private LayerNode? _dragNode;
+    private Point _dragStart;
+    private bool _dragging;
+    private (LayerNode Target, MainWindowViewModel.DropPlace Place)? _drop;
+
+    private static Border? RowAt(Visual? v)
+    {
+        for (; v != null; v = v.GetVisualParent())
+            if (v is Border b && b.Classes.Contains("row")) return b;
+        return null;
+    }
+
+    private void LayerTree_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) return;
+        // Not when pressing the eye / lock toggles or the name box.
+        for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+            if (v is ToggleButton or TextBox) return;
+        if (RowAt(e.Source as Visual) is { DataContext: LayerNode n })
+        {
+            _dragNode = n;
+            _dragStart = e.GetPosition(LayerTree);
+            _dragging = false;
+        }
+    }
+
+    private void LayerTree_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragNode == null || Vm is not { } vm) return;
+        if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) { EndLayerDrag(); return; }
+        var pos = e.GetPosition(LayerTree);
+        if (!_dragging)
+        {
+            if (Math.Abs(pos.Y - _dragStart.Y) < 6) return;
+            _dragging = true;
+            e.Pointer.Capture(LayerTree);
+        }
+        _drop = null;
+        DropLine.IsVisible = DropBox.IsVisible = false;
+        if (LayerTree.InputHitTest(pos) is Visual hit && RowAt(hit) is { DataContext: LayerNode target } row
+            && row.TranslatePoint(new Point(0, 0), DropOverlay) is { } p)
+        {
+            var y = pos.Y - (row.TranslatePoint(new Point(0, 0), LayerTree)?.Y ?? 0);
+            var h = row.Bounds.Height;
+            var place = target.IsEra && !_dragNode.IsEra
+                ? MainWindowViewModel.DropPlace.Into
+                : y < h / 2 ? MainWindowViewModel.DropPlace.Before : MainWindowViewModel.DropPlace.After;
+            if (vm.DropTarget(_dragNode, target, place) != null)
+            {
+                _drop = (target, place);
+                if (place == MainWindowViewModel.DropPlace.Into)
+                {
+                    Canvas.SetLeft(DropBox, p.X); Canvas.SetTop(DropBox, p.Y);
+                    DropBox.Width = row.Bounds.Width; DropBox.Height = h;
+                    DropBox.IsVisible = true;
+                }
+                else
+                {
+                    Canvas.SetLeft(DropLine, p.X); Canvas.SetTop(DropLine, p.Y + (place == MainWindowViewModel.DropPlace.After ? h - 1 : -1));
+                    DropLine.Width = row.Bounds.Width;
+                    DropLine.IsVisible = true;
+                }
+            }
+        }
+        e.Handled = true;
+    }
+
+    private void LayerTree_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var wasDragging = _dragging;
+        if (_dragging && _dragNode != null && _drop is { } d) Vm?.MoveNode(_dragNode, d.Target, d.Place);
+        EndLayerDrag();
+        if (wasDragging) e.Pointer.Capture(null);
+    }
+
+    private void EndLayerDrag()
+    {
+        _dragNode = null;
+        _dragging = false;
+        _drop = null;
+        DropLine.IsVisible = DropBox.IsVisible = false;
     }
 }

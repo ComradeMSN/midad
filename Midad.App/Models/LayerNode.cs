@@ -35,9 +35,9 @@ public partial class LayerNode : ObservableObject
 
     [ObservableProperty] private string _name;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(RoleSuffix))] private LayerRole _role;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon))] private bool _isVisible = true;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LockIcon))] private bool _isLocked;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ModeTag), nameof(HasModeTag))] private string _blendMode = "Normal";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip))] private bool _isVisible = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LockIcon), nameof(LockTip))] private bool _isLocked;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ModeTag), nameof(HasModeTag), nameof(ModeBrush))] private string _blendMode = "Normal";
     [ObservableProperty] private double _opacity = 100;
     [ObservableProperty] private bool _isEditing;
     [ObservableProperty] private bool _isActiveEra;
@@ -48,8 +48,15 @@ public partial class LayerNode : ObservableObject
     public IBrush ThumbBrush => new SolidColorBrush(ThumbColor);
     public Geometry EyeIcon => IsVisible ? Icons.Eye : Icons.EyeOff;
     public Geometry LockIcon => IsLocked ? Icons.Lock : Icons.Unlock;
-    public string ModeTag => BlendMode == "Normal" ? "" : BlendMode;
+    public string ModeTag => BlendMode;
     public bool HasModeTag => BlendMode != "Normal";
+    private static readonly IBrush NormalTagBrush = new SolidColorBrush(Color.Parse("#6A6A6A"));
+    private static readonly IBrush ModeTagBrush = new SolidColorBrush(Color.Parse("#8FB3D9"));
+    public IBrush ModeBrush => HasModeTag ? ModeTagBrush : NormalTagBrush;
+    public string EyeTip => IsEra
+        ? (IsVisible ? "Shown: click to hide this era" : "Hidden: click to show this era")
+        : (IsVisible ? "Shown: click to hide this layer" : "Hidden: click to show this layer");
+    public string LockTip => IsLocked ? "Locked: tools cannot change it. Click to unlock" : "Unlocked: click to lock, so tools cannot change it";
 
     public string RoleSuffix => Role switch
     {

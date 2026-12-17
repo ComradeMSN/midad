@@ -67,6 +67,7 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(EraLayers));
         OnPropertyChanged(nameof(GlobalLayers));
         OnPropertyChanged(nameof(CurrentLayers));
+        WatchHistory();
         var active = EraLayers.FirstOrDefault(e => e.IsActiveEra) ?? EraLayers.FirstOrDefault();
         if (active != null) SetActiveEra(active);
         SelectedLayer = active?.Children.FirstOrDefault(c => c.Pixels == value.Layer)
@@ -257,6 +258,60 @@ public partial class MainWindowViewModel
         // Undo runs the parts backwards: the layer comes back, then the pixels below are restored.
         Document.History.Push(new CompositeCommand("Merge Layer Down", parts));
         AfterEdit($"Merged \"{n.Name}\" into \"{target.Name}\"");
+    }
+
+    /// <summary>Double-click on a layer's mode tag: Normal and Multiply swap (any other mode goes back to Normal).</summary>
+    public void ToggleMultiply(LayerNode n)
+    {
+        if (n.Pixels == null) return;
+        n.BlendMode = n.BlendMode == "Normal" ? "Multiply" : "Normal";
+        StatusMessage = $"{n.Name}: {n.BlendMode}";
+    }
+
+    public enum DropPlace { Before, After, Into }
+
+    /// <summary>Where a dragged layer would land if dropped on target, or null if it cannot go there.</summary>
+    public (ObservableCollection<LayerNode> List, int Index, LayerNode? Parent)? DropTarget(LayerNode n, LayerNode target, DropPlace place)
+    {
+        if (n == target) return null;
+        for (var p = target; p != null; p = p.Parent) if (p == n) return null; // not into itself
+        if (n.IsEra)
+        {
+            var era = Root(target);
+            if (!EraLayers.Contains(era)) return null;
+            var idx = EraLayers.IndexOf(era) + (place == DropPlace.After ? 1 : 0);
+            return (EraLayers, idx, null);
+        }
+        if (target.IsEra && (place == DropPlace.Into || place == DropPlace.After))
+            return (target.Children, 0, target); // a layer dropped on an era goes to the top of it
+        if (target.IsEra) return null; // layers cannot sit between era folders
+        var list = SiblingsOf(target);
+        return (list, list.IndexOf(target) + (place == DropPlace.After ? 1 : 0), target.Parent);
+    }
+
+    /// <summary>Drag and drop in the layer panel: one undo step.</summary>
+    public void MoveNode(LayerNode n, LayerNode target, DropPlace place)
+    {
+        if (DropTarget(n, target, place) is not { } to) return;
+        var from = SiblingsOf(n);
+        var fromIndex = from.IndexOf(n);
+        var fromParent = n.Parent;
+        var toIndex = to.Index;
+        if (from == to.List && toIndex > fromIndex) toIndex--; // removing first shifts the later rows up
+        if (from == to.List && toIndex == fromIndex) return;
+        DropPending();
+        void Place(ObservableCollection<LayerNode> a, ObservableCollection<LayerNode> b, int bi, LayerNode? parent)
+        {
+            a.Remove(n);
+            n.Parent = parent;
+            Insert(b, bi, n);
+            SelectedLayer = n;
+        }
+        Place(from, to.List, toIndex, to.Parent);
+        Document.History.Push(new LayerCommand("Move Layer",
+            () => Place(to.List, from, fromIndex, fromParent),
+            () => Place(from, to.List, toIndex, to.Parent)));
+        AfterEdit($"Moved \"{n.Name}\"");
     }
 
     [RelayCommand] private void RenameLayer(LayerNode? n) { if ((n ?? SelectedLayer) is { } l) l.IsEditing = true; }
