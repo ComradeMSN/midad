@@ -62,6 +62,7 @@ public static class Icons
     public static Geometry Plus { get; } = P("M8,3 L8,13 M3,8 L13,8");
     public static Geometry Minus { get; } = P("M3,8 L13,8");
     public static Geometry Close { get; } = P("M4,4 L12,12 M12,4 L4,12");
+    public static Geometry Search { get; } = P("M7,2.5 A4.5,4.5 0 1,1 7,11.5 A4.5,4.5 0 1,1 7,2.5 Z M10.3,10.3 L13.5,13.5");
     public static Geometry TriUp { get; } = P("M0,4 L4,0 L8,4 Z");
     public static Geometry TriDown { get; } = P("M0,0 L8,0 L4,4 Z");
 

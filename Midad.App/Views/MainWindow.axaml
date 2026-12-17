@@ -538,27 +538,49 @@
                   </Button>
                   <TextBlock Text="Flag Library" Classes="lbl" HorizontalAlignment="Left" VerticalAlignment="Center" />
                 </DockPanel>
-                <TextBox Classes="num" Text="{Binding FlagFilter}" ToolTip.Tip="Type a country to see all its flags (newest first), a year to see the flags in use that year, or a word like ba'athist or monarchy" />
+                <Grid ToolTip.Tip="Type a country to see all its flags (newest first), a year to see the flags in use that year, or a word like ba'athist or monarchy">
+                  <TextBox Classes="num" Text="{Binding FlagFilter}" Padding="24,3,22,3" />
+                  <Path Classes="icon" Data="{x:Static m:Icons.Search}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0" IsHitTestVisible="False" Opacity="0.6" />
+                  <Button Classes="flat" HorizontalAlignment="Right" VerticalAlignment="Center" Width="20" Height="20" Padding="0" Margin="0,0,2,0"
+                          IsVisible="{Binding HasFlagFilter}" Command="{Binding ClearFlagFilterCommand}" ToolTip.Tip="Clear the search">
+                    <Path Classes="icon" Data="{x:Static m:Icons.Close}" />
+                  </Button>
+                </Grid>
                 <DockPanel IsVisible="{Binding HasPickedFlag}" ToolTip.Tip="The year the picked flag started being used. Type it and press Enter (the file is renamed Country_Year.png).">
                   <TextBlock DockPanel.Dock="Left" Classes="lbl" Text="Started in" VerticalAlignment="Center" Margin="0,0,6,0" />
                   <Button DockPanel.Dock="Right" Classes="flat" Width="NaN" Padding="6,0" Content="Set" Command="{Binding ApplyPickedYearCommand}" />
                   <TextBox Classes="num" Text="{Binding PickedYearText}" KeyDown="PickedYear_KeyDown" />
                 </DockPanel>
                 <ScrollViewer MaxHeight="{Binding FlagListHeight}" HorizontalScrollBarVisibility="Disabled">
-                  <ItemsControl ItemsSource="{Binding FlagCards}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
+                  <ItemsControl ItemsSource="{Binding FlagGroups}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Border Classes="flagcard" Classes.picked="{Binding IsPicked}" Width="60" Margin="0,0,3,3" Padding="2" CornerRadius="3" BorderThickness="1"
-                                Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="FlagCard_Pressed">
-                          <StackPanel Spacing="1">
-                            <Image Source="{Binding Thumb}" Height="30" Stretch="Uniform" />
-                            <TextBlock Text="{Binding Title}" FontSize="10" TextTrimming="CharacterEllipsis" TextAlignment="Center" IsVisible="{Binding ShowTitle}" />
-                            <TextBlock Text="{Binding Period}" FontSize="10" Foreground="{StaticResource DimTextBrush}" TextAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding ShowPeriod}" />
-                          </StackPanel>
-                        </Border>
+                        <StackPanel>
+                          <TextBlock Text="{Binding Title}" IsVisible="{Binding HasTitle}" FontSize="11" FontWeight="SemiBold" Margin="2,4,0,2" TextTrimming="CharacterEllipsis" />
+                          <ItemsControl ItemsSource="{Binding Cards}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <Border Classes="flagcard" Classes.picked="{Binding IsPicked}" Width="60" Margin="0,0,3,3" Padding="2" CornerRadius="3" BorderThickness="1"
+                                        Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="FlagCard_Pressed">
+                                  <Border.ContextMenu>
+                                    <ContextMenu>
+                                      <MenuItem Header="Show in folder" Click="FlagReveal_Click" />
+                                      <MenuItem Header="Delete from library" Click="FlagDelete_Click" />
+                                    </ContextMenu>
+                                  </Border.ContextMenu>
+                                  <StackPanel Spacing="1">
+                                    <Image Source="{Binding Thumb}" Height="30" Stretch="Uniform" />
+                                    <TextBlock Text="{Binding Title}" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowTitle}" />
+                                    <TextBlock Text="{Binding Period}" FontSize="10" Foreground="{StaticResource DimTextBrush}" TextAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding ShowPeriod}" />
+                                  </StackPanel>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>

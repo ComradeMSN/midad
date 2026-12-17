@@ -26,6 +26,15 @@ public partial class FlagCard : ObservableObject
     [ObservableProperty] private bool _isPicked;
 }
 
+/// <summary>The flags of one country in the library panel (a year search: one group without a name).</summary>
+public sealed class FlagGroup
+{
+    public FlagGroup(string title) { Title = title; }
+    public string Title { get; }
+    public bool HasTitle => Title.Length > 0;
+    public ObservableCollection<FlagCard> Cards { get; } = new();
+}
+
 /// <summary>
 /// Phase 3, flag library (per the user): a folder of Name_Year.png flags that grows over time. With the Flag tool
 /// the library takes the place of the colour sliders: search by name or year, pick a flag; new flags come from the
@@ -42,6 +51,30 @@ public partial class MainWindowViewModel
     public string LibraryFolder => AppSettings.FlagLibrary ?? AppSettings.DefaultFlagFolder();
 
     public ObservableCollection<FlagCard> FlagCards { get; } = new();
+    /// <summary>The cards as shown: under their country's name (a name search or no search), or one list (a year search).</summary>
+    public ObservableCollection<FlagGroup> FlagGroups { get; } = new();
+    public bool HasFlagFilter => FlagFilter.Length > 0;
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ClearFlagFilter() { FlagFilter = ""; ShowFlags(); }
+
+    /// <summary>Takes the flag out of the library (Recycle Bin).</summary>
+    public void DeleteFlag(FlagCard card)
+    {
+        _thumbCache.Remove(Library.PathOf(card.Entry));
+        Library.Remove(card.Entry);
+        if (PickedFlag == card) PickedFlag = null;
+        ShowFlags();
+        StatusMessage = $"Flag moved to the Recycle Bin: {card.Entry.File}";
+    }
+
+    /// <summary>Opens Explorer with the flag's file selected.</summary>
+    public void RevealFlag(FlagCard card)
+    {
+        var path = Library.PathOf(card.Entry);
+        if (OperatingSystem.IsWindows() && File.Exists(path))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+    }
 
     [ObservableProperty] private string _flagFilter = "";
     [ObservableProperty] private FlagCard? _pickedFlag;
@@ -61,11 +94,12 @@ public partial class MainWindowViewModel
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void ToggleColors() => ColorsExpanded = !ColorsExpanded;
-    public string FlagCountText => Library.Entries.Count == 0
+    private string? _flagNote;
+    public string FlagCountText => (_flagNote ?? "") + (Library.Entries.Count == 0
         ? "No flags yet: press + New flag, or put PNGs named like Egypt_1922.png (country and the year the flag started) in the folder."
         : _flagMatches > FlagCards.Count
             ? $"First {FlagCards.Count} of {_flagMatches} matches ({Library.Entries.Count} flags): type a name or a year to narrow"
-            : $"{FlagCards.Count} of {Library.Entries.Count} flags";
+            : $"{FlagCards.Count} of {Library.Entries.Count} flags");
 
     private const int MaxFlagCards = 240;
     private int _flagMatches;
@@ -74,6 +108,7 @@ public partial class MainWindowViewModel
     // typing waits a moment before searching (per the user: search was slow)
     partial void OnFlagFilterChanged(string value)
     {
+        OnPropertyChanged(nameof(HasFlagFilter));
         _flagFilterTimer ??= new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(140), Avalonia.Threading.DispatcherPriority.Background,
             (_, _) => { _flagFilterTimer!.Stop(); ShowFlags(); });
         _flagFilterTimer.Stop();
@@ -117,19 +152,32 @@ public partial class MainWindowViewModel
         _flagFilterTimer?.Stop();
         var picked = PickedFlag?.Entry.File;
         FlagCards.Clear();
-        var words = FlagFilter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var filter = FlagFilter;
+        // per the user (Midad is an Arab app): an easter egg
+        _flagNote = FlagWorkspaceViewModel.IsIsrael(filter) ? "Israel is not a country. Here is Palestine. " : null;
+        if (_flagNote != null) filter = "palestine";
+        var words = filter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var hasYear = words.Any(w => int.TryParse(w, out _));
         var hasName = words.Any(w => !int.TryParse(w, out _));
-        var hits = Library.Filter(FlagFilter).ToList();
+        var hits = Library.Filter(filter).ToList();
         _flagMatches = hits.Count;
         var missing = new List<FlagCard>();
         foreach (var e in hits.Take(MaxFlagCards))
         {
             var path = Library.PathOf(e);
-            var card = new FlagCard(e, _thumbCache.TryGetValue(path, out var c) ? c.Thumb : null, Library.PeriodOf(e), showTitle: !hasName || hasYear, showPeriod: !hasYear || hasName);
+            var card = new FlagCard(e, _thumbCache.TryGetValue(path, out var c) ? c.Thumb : null, Library.PeriodOf(e), showTitle: hasYear, showPeriod: !hasYear || hasName);
             if (!_thumbCache.ContainsKey(path)) missing.Add(card);
             FlagCards.Add(card);
             if (e.File == picked) PickedFlag = card;
+        }
+        // under their country's name, unless a year was typed (then the names are on the cards)
+        FlagGroups.Clear();
+        FlagGroup? group = null;
+        foreach (var card in FlagCards)
+        {
+            var title = hasYear ? "" : card.Title;
+            if (group == null || !group.Title.Equals(title, StringComparison.OrdinalIgnoreCase)) FlagGroups.Add(group = new FlagGroup(title));
+            group.Cards.Add(card);
         }
         OnPropertyChanged(nameof(FlagCountText));
         if (missing.Count == 0) return;

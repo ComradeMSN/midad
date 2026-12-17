@@ -17,7 +17,7 @@ public partial class FlagResult : ObservableObject
     public string Title => Flag.Period.Length > 0 ? Flag.Period : "year unknown: type it below";
     public string Subtitle => Flag.Owner.Length > 0 ? "Flag of " + Flag.Owner : Flag.State.Length > 0 ? Flag.State : Flag.Found == "Wikidata" ? "(from Wikidata)" : "";
     public string Tip => $"{Flag.FileTitle}\n{Flag.Caption}".Trim();
-    public string KindText => Flag.Kind switch { FlagKind.Subdivision => "province / city", FlagKind.Other => "other flag", _ => "" };
+    public string KindText => Flag.Kind switch { FlagKind.Subdivision => "province / state", FlagKind.Political => "political", FlagKind.Other => "other flag", _ => "" };
     [ObservableProperty] private Bitmap? _preview;
     [ObservableProperty] private bool _inLibrary;
 }
@@ -74,13 +74,48 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     [ObservableProperty] private bool _hideProvinces = true;
     [ObservableProperty] private bool _hideOwned = true;
     [ObservableProperty] private bool _showOther;
+    /// <summary>Political flags (parties, movements, rebels; per the user: there when asked for).</summary>
+    [ObservableProperty] private bool _showPolitical;
+    /// <summary>The province / state flags box, the other way round from HideProvinces.</summary>
+    public bool ShowProvinces { get => !HideProvinces; set => HideProvinces = !value; }
+    // pages of province flags ("Flags of regions of Egypt"), read the first time they are asked for
+    private List<string> _subPages = [];
+    private string? _note;
 
     public ObservableCollection<FlagResult> Results { get; } = new();
     public ObservableCollection<FlagName> NameChoices { get; } = new();
     public bool HasResult => SelectedResult != null;
 
     partial void OnPreferOfficialChanged(bool value) { _settings.PreferOfficialNames = value; _settings.Save(); }
-    partial void OnHideProvincesChanged(bool value) => ApplyFilter();
+    partial void OnHideProvincesChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowProvinces));
+        ApplyFilter();
+        if (!value && _subPages.Count > 0) _ = LoadSubPages();
+    }
+    partial void OnShowPoliticalChanged(bool value) => ApplyFilter();
+
+    /// <summary>The province flags kept on their own pages, read when the box is ticked.</summary>
+    private async Task LoadSubPages()
+    {
+        var pages = _subPages;
+        _subPages = [];
+        var ct = _cts?.Token ?? CancellationToken.None;
+        IsBusy = true;
+        ProgressText = "Province flags...";
+        try
+        {
+            var known = _all.Select(r => r.Flag.FileTitle).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var added = (await WikiFlags.SubdivisionFlagsAsync(pages, _countryEn, ct)).Where(f => !known.Contains(f.FileTitle)).Select(f => new FlagResult(f)).ToList();
+            _all.AddRange(added);
+            IsBusy = false;
+            ApplyFilter();
+            IsBusy = true;
+            await LoadPreviews(added, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
+        finally { IsBusy = false; ProgressText = ""; ApplyFilter(); }
+    }
     partial void OnHideOwnedChanged(bool value) => ApplyFilter();
     partial void OnShowOtherChanged(bool value) => ApplyFilter();
     partial void OnYearChanged(string value) => ApplyFilter();
@@ -116,13 +151,14 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             if (HideOwned && r.InLibrary) continue;
             if (HideProvinces && r.Flag.Kind == FlagKind.Subdivision) continue;
             if (!ShowOther && r.Flag.Kind == FlagKind.Other) continue;
+            if (!ShowPolitical && r.Flag.Kind == FlagKind.Political) continue;
             if (year != null && !(r.Flag.From <= year && (r.Flag.To ?? (r.Flag.Current ? DateTime.Now.Year : r.Flag.From)) >= year)) continue;
             Results.Add(r);
         }
         SelectedResult = keep != null && Results.Contains(keep) ? keep : Results.FirstOrDefault();
         var hidden = _all.Count - Results.Count;
         if (_all.Count > 0 && !IsBusy)
-            Status = $"{Results.Count} flags of {_countryEn}, newest first" + (hidden > 0 ? $" ({hidden} hidden by the boxes below)" : "") + ". Click one, pick its name, Save.";
+            Status = (_note ?? "") + $"{Results.Count} flags of {_countryEn}, newest first" + (hidden > 0 ? $" ({hidden} hidden by the boxes below)" : "") + ". Click one, pick its name, Save.";
     }
 
     [RelayCommand]
@@ -130,6 +166,10 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     {
         var name = Country.Trim();
         if (name.Length == 0) { Status = "Type a country first."; return; }
+        // per the user (Midad is an Arab app): an easter egg
+        _note = IsIsrael(name) ? "Israel is not a country. Here is Palestine: " : null;
+        if (_note != null) name = "Palestine";
+        _subPages = [];
         _cts?.Cancel();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
@@ -143,7 +183,9 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         Status = $"Looking for the flags of {name}...";
         try
         {
-            var (country, flags) = await WikiFlags.FetchAsync(name, false, ct);
+            var found = await WikiFlags.SearchAsync(name, false, ct);
+            var (country, flags) = (found.Name, found.Flags);
+            _subPages = found.SubPages;
             if (ct.IsCancellationRequested) return;
             if (flags.Count == 0)
             {
@@ -164,7 +206,7 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             try
             {
                 var extra = await WikiFlags.WikidataFlagsAsync(country, ct);
-                var combined = WikiFlags.Combine(_all.Select(r => r.Flag).ToList(), extra, country);
+                var combined = WikiFlags.FixCurrent(WikiFlags.Combine(_all.Select(r => r.Flag).ToList(), extra, country));
                 var known = _all.ToDictionary(r => r.Flag.FileTitle, StringComparer.OrdinalIgnoreCase);
                 var added = new List<FlagResult>();
                 _all.Clear();
@@ -204,6 +246,13 @@ public partial class FlagWorkspaceViewModel : ObservableObject
                 if (_all.Count > 0) ApplyFilter();
             }
         }
+    }
+
+    /// <summary>"israel", "Israel", "إسرائيل", "flag of israel" (per the user's easter egg).</summary>
+    public static bool IsIsrael(string text)
+    {
+        var t = FlagLibrary.Norm(Regex.Replace(text, @"^\s*(?:the\s+)?(?:state\s+of\s+)?|^\s*flags?\s+of\s+", "", RegexOptions.IgnoreCase)).Trim();
+        return t is "israel" or "isreal" or "israeli" or "state of israel" or "flag of israel" or "اسرائيل" or "إسرائيل" or "دولة اسرائيل" or "دولة إسرائيل";
     }
 
     private int _previewsDone, _previewsTotal;

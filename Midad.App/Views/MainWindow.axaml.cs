@@ -421,6 +421,16 @@ public partial class MainWindow : Window
         vm.ApplyPickedYearCommand.Execute(null);
     }
 
+    private void FlagReveal_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.RevealFlag(card);
+    }
+
+    private void FlagDelete_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.DeleteFlag(card);
+    }
+
     private void FlagCard_Pressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.PickedFlag = card;

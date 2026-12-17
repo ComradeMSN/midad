@@ -6,7 +6,13 @@ using System.Text.RegularExpressions;
 namespace Midad.Engine;
 
 /// <summary>What a flag is used for: the country's own flag, a province / city flag, or another (ensign, standard, ...).</summary>
-public enum FlagKind { National, Subdivision, Other }
+public enum FlagKind { National, Political, Subdivision, Other }
+
+/// <summary>What a Wikipedia page is: a "Flag of X" page, a "List of X flags" page (sections say what each flag is), or the country's own article (its infobox flag).</summary>
+public enum PageKind { Flag, List, Article }
+
+/// <summary>A search's result: the country, its flags, the pages read, and pages of province flags to read on demand.</summary>
+public sealed record FlagSearch(string Name, string? Qid, List<WikiFlag> Flags, List<string> Pages, List<string> SubPages);
 
 /// <summary>One flag from the chronological list on Wikipedia's "Flag of ..." page.</summary>
 public sealed record WikiFlag(string Country, string FileTitle, int? From, int? To, bool Current, string State, string Caption, FlagKind Kind)
@@ -78,7 +84,7 @@ public static class WikiFlags
 
     // icons and pictures on the page that are not flags
     private static readonly Regex NotAFlagFile = new(
-        @"^(FIAV|IFIS|Symbol_|Commons-logo|Question_book|Wiki|Edit-clear|Ambox|Portal|Crystal|Nuvola|Text_document|Folder_Hexagonal|Increase|Decrease|Steady|Red_pog|Blue_pog|Flag_map|Lock-|OOjs|Padlock|Merge|Speakerlink|Sound|Loudspeaker|Gnome|P_vip|Searchtool|Disambig|Information)|construction|dimensions|_sheet|Hanging|_vertical|\(vertical\)|Proposed|proposal|Draft|Fictitious|Fictional|Fantasy|Hypothetical|Sketch|specification|Raising_a_Flag|barcode|Coat_of_arms|Emblem_of|_COA|Seal_of|logo|_map|Locator|orthographic|\.(jpe?g|gif|tif|webm|ogg|ogv|mp3)$",
+        @"^(FIAV|IFIS|Symbol_|Commons-logo|Question_book|Wiki|Edit-clear|Ambox|Portal|Crystal|Nuvola|Text_document|Folder_Hexagonal|Increase|Decrease|Steady|Red_pog|Blue_pog|Flag_map|Lock-|OOjs|Padlock|Merge|Speakerlink|Sound|Loudspeaker|Gnome|P_vip|Searchtool|Disambig|Information)|construction|dimensions|_sheet|Hanging|_vertical|\(vertical\)|Proposed|proposal|Draft|^Vertical|_Vertical|Fictitious|Fictional|Fantasy|Hypothetical|Sketch|specification|Raising_a_Flag|barcode|Coat_of_arms|Emblem_of|_COA|Seal_of|logo|_map|Locator|orthographic|\.(jpe?g|gif|tif|webm|ogg|ogv|mp3)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     // parts of the page that hold no flag history
@@ -91,14 +97,14 @@ public static class WikiFlags
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex OtherWords = new(
-        @"\b(ensign|naval|navy|war flag|merchant|jack|pennant|standard|president(ial)?|prime minister|royal|king's|queen's|monarch|sultan's|emir's|military|army|air force|armed forces|police|guard|ethnic|minority|minorities|party|movement|olympic|sports?|team|unofficial|variant|banner|governor|ministry|customs|pilot|yacht|commission|resistance|rebels?|insurgen\w*|front|liberation|revolution flag|people's flag|corps|bureau|office|agency|prosecution|parliament|assembly|court|council of|maritime|civil defen[cs]e|forces|reserve|unification|youth|blue house)\b",
+        @"\b(ensign|naval|navy|war flag|merchant|jack|pennant|standard|president(ial)?|prime minister|royal|king's|queen's|monarch|sultan's|emir's|military|army|air force|armed forces|police|guard|ethnic|minority|minorities|party|movement|olympic|sports?|team|unofficial|variant|banner|governor|ministry|customs|pilot|yacht|commission|resistance|rebels?|insurgen\w*|front|liberation|revolution flag|people's flag|ministeri\w*|polizei|post|cut out|king of|queen of|div|division|brigade|regiment|battalion|squadron|fleet|corps|bureau|office|agency|prosecution|parliament|assembly|court|council of|maritime|civil defen[cs]e|forces|reserve|unification|youth|blue house)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex YearRange = new(
         @"(?<a>\b1[0-9]{3}|\b20[0-9]{2})\s*(?:–|—|-|−|to|until)\s*(?:(?:[0-9]{1,2}\s+)?(?:[A-Z][a-z]+\s+)?(?:[0-9]{1,2},?\s+)?)?(?<b>1[0-9]{3}\b|20[0-9]{2}\b|present|today|now|current)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex Since = new(@"\b(?:since|adopted|from|introduced|in use since)\b[^.;]{0,40}?\b(?<a>1[0-9]{3}|20[0-9]{2})\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex FlagOf = new(@"\b(?:flag|ensign|banner)\s+of\s+(?:the\s+)?(?<s>[A-Z][^()\[\],;.]{2,60}?)(?=\s*(?:\(|,|;|\.|\band\b|\bused\b|\bduring\b|\bfrom\b|\bwith\b|$))", RegexOptions.Compiled);
+    private static readonly Regex FlagOf = new(@"\b(?:flag|ensign|banner)\s+of\s+(?:the\s+)?(?<s>[A-Z][^()\[\],;.]{2,60}?)(?=\s*(?:\(|,|;|\.|\band\b|\bused\b|\bduring\b|\bfrom\b|\bwith\b|\bwas\b|\bis\b|\bhas\b|\badopted\b|\bin\b|\bas\b|\bunder\b|$))", RegexOptions.Compiled);
     private static readonly Regex StateWords = new(
         @"\b(kingdom|republic|union|empire|reich|state|federation|commonwealth|duchy|principality|sultanate|emirate|caliphate|khedivate|khanate|confederation|dominion|mandate|protectorate|realm|tsardom|eyalet|government|dynasty|monarchy|regime|era)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -113,32 +119,151 @@ public static class WikiFlags
     /// <summary>As above; withWikidata false reads only the Wikipedia page (fast), for showing results at once.</summary>
     public static async Task<(string Country, List<WikiFlag> Flags)> FetchAsync(string country, bool withWikidata, CancellationToken ct)
     {
-        var place = await ResolveAsync(country, ct);
-        if (place == null) return (country.Trim(), []);
-        var flags = Parse(place.Name, place.Html);
+        var r = await SearchAsync(country, withWikidata, ct);
+        return (r.Name, r.Flags);
+    }
+
+    /// <summary>
+    /// Every flag of a country (per the user): its "Flag of X" page and its "List of X flags" page (national and
+    /// historical sections = national flags, political sections = political flags, governorates / provinces /
+    /// states = province flags, standards / military / government = other flags), or, when neither exists, the
+    /// flag in the country's own article ("Arab Islamic Republic"); then Wikidata's flags of the country and the
+    /// states before it. A "Main article" link under a province section is kept in SubPages, read only when
+    /// province flags are shown; one under the national section ("Flag of North Korea") is read now.
+    /// </summary>
+    public static async Task<FlagSearch> SearchAsync(string input, bool withWikidata, CancellationToken ct = default)
+    {
+        var place = await ResolveAsync(input, ct);
+        if (place == null) return new FlagSearch(input.Trim(), null, [], [], []);
+        var lists = new List<List<WikiFlag>>();
+        var read = new List<string>();
+        var sub = new List<string>();
+        var extra = new List<string>();
+        foreach (var (title, kind) in place.Pages)
+        {
+            var (got, html) = await PageAsync(title, ct);
+            if (html == null || read.Contains(got!)) continue;
+            read.Add(got!);
+            if (kind == PageKind.Article) { lists.Add(ParseArticle(place.Name, html, place.Start, place.End)); continue; }
+            var links = new List<(FlagKind Kind, string Title)>();
+            lists.Add(Parse(place.Name, html, kind, links));
+            foreach (var (k, t) in links)
+            {
+                if (k == FlagKind.Subdivision && !sub.Contains(t)) sub.Add(t);
+                if (k == FlagKind.National && t.StartsWith("Flag of", StringComparison.OrdinalIgnoreCase) && !extra.Contains(t)) extra.Add(t);
+            }
+        }
+        // "National flags: Main articles: Flag of North Korea, Flag of South Korea": their own histories too, when
+        // the country has no flag page of its own (Germany's list links the German Empire's and East Germany's pages)
+        if (place.Pages.Any(p => p.Kind == PageKind.Flag)) extra.Clear();
+        foreach (var t in extra.Take(3))
+        {
+            if (read.Contains(t, StringComparer.OrdinalIgnoreCase)) continue;
+            var (got, html) = await PageAsync(t, ct);
+            if (html == null || read.Contains(got!)) continue;
+            read.Add(got!);
+            lists.Add(Parse(place.Name, html, PageKind.Flag));
+        }
+        var flags = AssignOwners(MergePages(lists), place.Name, []);
         if (withWikidata)
             try { flags = Combine(flags, await WikidataFlagsAsync(place.Name, ct), place.Name); }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException) { }
-        return (place.Name, flags);
+        return new FlagSearch(place.Name, place.Qid, FixCurrent(flags), read, sub);
     }
 
-    /// <summary>What a search turned into: the country (its Wikidata item and English name) and its flag page.</summary>
-    public sealed record Place(string Name, string? Qid, string PageTitle, string Html);
+    /// <summary>Names the flags that belonged to another state after it (see OwnerOf).</summary>
+    public static List<WikiFlag> AssignOwners(List<WikiFlag> flags, string country, List<string> states) =>
+        flags.Select(f => f.Owner.Length == 0 && f.Kind == FlagKind.National && OwnerOf(f, country, states) is { } o ? f with { Owner = o } : f).ToList();
+
+    /// <summary>The province flags on pages like "Flags of regions of Egypt" (shown when province flags are asked for).</summary>
+    public static async Task<List<WikiFlag>> SubdivisionFlagsAsync(IEnumerable<string> titles, string country, CancellationToken ct = default)
+    {
+        var all = new List<WikiFlag>();
+        foreach (var t in titles.Take(4))
+        {
+            var (_, html) = await PageAsync(t, ct);
+            if (html == null) continue;
+            all.AddRange(Parse(country, html, PageKind.Flag).Where(f => FlagWord.IsMatch(f.FileTitle))
+                .Select(f => f with { Kind = FlagKind.Subdivision, Current = f.Current || f.To == null, Owner = "" }));
+        }
+        return all.GroupBy(f => f.FileTitle, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+    }
+
+    /// <summary>
+    /// The flags of the same file found on several pages become one: the "Flag of" page's years first (it is read
+    /// with more care), national if any page says so, else political, province, other.
+    /// </summary>
+    public static List<WikiFlag> MergePages(List<List<WikiFlag>> lists)
+    {
+        if (lists.Count == 1) return lists[0];
+        var all = lists.SelectMany(l => l).ToList();
+        var merged = new List<WikiFlag>();
+        foreach (var g in all.GroupBy(f => f.FileTitle, StringComparer.OrdinalIgnoreCase))
+        {
+            var b = g.FirstOrDefault(f => f.AdoptedYears.Length > 0) ?? g.FirstOrDefault(f => f.From != null) ?? g.First();
+            var kind = g.Select(f => f.Kind).Min();
+            merged.Add(b with
+            {
+                Kind = kind,
+                State = g.Select(f => f.State).FirstOrDefault(x => x.Length > 0) ?? "",
+                Section = b.Section.Length > 0 ? b.Section : g.Select(f => f.Section).FirstOrDefault(x => x.Length > 0) ?? "",
+                ThumbUrl = b.ThumbUrl ?? g.Select(f => f.ThumbUrl).FirstOrDefault(x => x != null),
+            });
+        }
+        return Newest(merged);
+    }
+
+    private static readonly Regex Variant = new(
+        @"\((?:state|civil|war)\)|\b(?:state flag|civil flag|war flag|vertical|variant|alternative|alternate|without|ratio|reverse|obverse|unofficial|naval|ensign)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Another form of the main flag (state flag with arms, civil flag, vertical, reverse side).</summary>
+    public static bool IsVariant(string fileOrSource) => Variant.IsMatch(fileOrSource);
+
+    /// <summary>
+    /// Only today's flag is "to now" (per the user: many old flags said "to now"): an older national flag marked
+    /// current ends when the next one began (Afghanistan's 2013 flag: 2013 to 2021). Forms of the same flag (state,
+    /// civil) and other states' flags (North and South Korea) keep their own "now".
+    /// </summary>
+    public static List<WikiFlag> FixCurrent(List<WikiFlag> flags)
+    {
+        bool Main(WikiFlag f) => f.Kind == FlagKind.National && f.From != null && f.Owner.Length == 0 && !IsVariant(f.FileTitle);
+        var mains = flags.Where(Main).ToList();
+        var newest = mains.Where(f => f.Current).Select(f => f.From!.Value).DefaultIfEmpty(int.MinValue).Max();
+        var list = flags.Select(f =>
+        {
+            // a form of the flag (state flag, "without eagle") older than today's flag is not today's either
+            var oldForm = f.Current && f.Kind == FlagKind.National && f.Owner.Length == 0 && IsVariant(f.FileTitle) && f.From < newest - 2;
+            if (!oldForm && (!f.Current || !Main(f) || f.From >= newest)) return f;
+            var next = mains.Where(m => m.From > f.From).Select(m => m.From!.Value).DefaultIfEmpty(newest).Min();
+            return f with { Current = false, To = next };
+        }).ToList();
+        return Newest(list);
+    }
+
+    /// <summary>What a search turned into: the country (its Wikidata item, English name, years) and the pages to read.</summary>
+    public sealed record Place(string Name, string? Qid, List<(string Title, PageKind Kind)> Pages, int? Start = null, int? End = null)
+    {
+        public string PageTitle => Pages.Count > 0 ? Pages[0].Title : "";
+    }
 
     // name (as found) -> Wikidata item, so the flags and Arabic names come from the same country
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Qids = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Finds the country and its flag page whatever was typed (per the user): any letter case ("yugoslavia"), full
+    /// Finds the country and its pages whatever was typed (per the user): any letter case ("yugoslavia"), full
     /// names, short names and abbreviations ("EU", "European Union", "USSR", "UK"), Arabic ("مصر"), other spellings,
-    /// "flag of ..." typed in front, curly apostrophes. Wikidata's search knows every label and alias; its "flag"
-    /// item (P163) links the right Wikipedia page ("Flag of Europe" for the European Union). When that fails:
-    /// "Flag of {name}" / "Flag of the {name}" with each word capitalised, then Wikipedia's own search.
+    /// "flag of ..." typed in front, curly apostrophes. Wikidata's search knows every label and alias; hits are
+    /// ranked (exact name, then a country or historical state, then search order). Pages: the item's "flag" articles
+    /// (P163), "Flag of X", "List of {Egyptian} flags" (demonyms from Wikidata), "List of flags of X", checked in one
+    /// request; when none exist, the country's own article (its infobox flag). Fallbacks: the name title-cased,
+    /// then Wikipedia's own search.
     /// </summary>
     public static async Task<Place?> ResolveAsync(string input, CancellationToken ct = default)
     {
         var q = Regex.Replace(input.Replace('’', '\'').Replace('ʼ', '\'').Replace('‘', '\''), @"\s+", " ").Trim();
         q = Regex.Replace(q, @"^(?:the\s+)?(?:national\s+)?flags?\s+of\s+(?:the\s+)?", "", RegexOptions.IgnoreCase).Trim();
+        q = Regex.Replace(q, @"^list\s+of\s+|\s+flags$", "", RegexOptions.IgnoreCase).Trim();
         q = Regex.Replace(q, @"^the\s+", "", RegexOptions.IgnoreCase);
         if (q.Length == 0) return null;
         try
@@ -164,9 +289,8 @@ public static class WikiFlags
                 using var e = JsonDocument.Parse(Encoding(await DownloadAsync(
                     "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims|sitelinks|labels&sitefilter=enwiki&languages=en&ids=" + string.Join('|', ids), ct)));
                 var ents = e.RootElement.GetProperty("entities");
-                // the hits that are countries or have a flag, best first: the name typed exactly (label, then alias),
-                // a country or historical state before a place of the same name (Georgia the country, not the US state;
-                // Rhodesia, not Zimbabwe), then Wikidata's order
+                // best first: the name typed exactly (label, then alias), a country or historical state before a place
+                // of the same name (Georgia the country, not the US state; Rhodesia, not Zimbabwe), then Wikidata's order
                 var ranked = new List<(int Score, string Id, JsonElement E)>();
                 for (var k = 0; k < ids.Count; k++)
                 {
@@ -174,11 +298,15 @@ public static class WikiFlags
                     var hasPage = cl.TryGetProperty("P163", out _);
                     var hasFlag = cl.TryGetProperty("P41", out _);
                     var isState = ClaimIds(en, "P31").Any(StateTypes.Contains);
-                    if (!hasPage && !hasFlag && !isState) continue;
                     var hit = hits[k];
-                    var exact = hit.TryGetProperty("match", out var m) && Same(m.GetProperty("text").GetString() ?? "", q);
-                    var byLabel = exact && m.GetProperty("type").GetString() == "label";
-                    ranked.Add(((byLabel ? 10 : exact ? 6 : 0) + (isState ? 6 : 0) + (hasPage ? 2 : 0) + (hasFlag ? 1 : 0) - k, ids[k], en));
+                    var mtext = hit.TryGetProperty("match", out var m) ? m.GetProperty("text").GetString() ?? "" : "";
+                    // "EU" typed in capitals is an abbreviation: "Eu" (a town) is not it
+                    var exact = Same(mtext, q) && (!IsAbbrev(q) || mtext == q);
+                    // short names are abbreviations as often as labels: an alias counts the same
+                    var byLabel = exact && (m.GetProperty("type").GetString() == "label" || q.Length <= 3);
+                    if (!hasPage && !hasFlag && !isState && !(byLabel && EnTitle(en) != null)) continue;
+                    // "eu", "uk": the one with a flag article, not a town of that name
+                    ranked.Add(((byLabel ? 14 : exact ? 6 : 0) + (isState ? 6 : 0) + (hasPage ? (q.Length <= 3 ? 10 : 2) : 0) + (hasFlag ? 1 : 0) - k, ids[k], en));
                 }
                 foreach (var (_, hitId, hitE) in ranked.OrderByDescending(x => x.Score).Take(3))
                 {
@@ -189,48 +317,128 @@ public static class WikiFlags
                     // typed a short name the item knows as an alias ("yugoslavia"): use that, written properly; not "EU"
                     else if (!arabic && Matched(hitId) is { } mt && Same(mt, q) && mt != mt.ToUpperInvariant()
                         && mt.Length < name.Length && ShareStem(name, mt)) name = mt;
-                    // the flag article(s) linked from the country
-                    var flagItems = ClaimIds(hitE, "P163");
                     var titles = new List<string>();
+                    var flagItems = ClaimIds(hitE, "P163");
                     if (flagItems.Count > 0)
                     {
                         using var fe = JsonDocument.Parse(Encoding(await DownloadAsync(
                             "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=sitelinks&sitefilter=enwiki&ids=" + string.Join('|', flagItems.Take(5)), ct)));
                         titles.AddRange(flagItems.Take(5).Select(f => fe.RootElement.GetProperty("entities").TryGetProperty(f, out var fx) ? EnTitle(fx) : null)
-                            .Where(t => t != null && !t.StartsWith("List of", StringComparison.OrdinalIgnoreCase)).OrderBy(t => t!.StartsWith("Flag", StringComparison.OrdinalIgnoreCase) ? 0 : 1)!);
+                            .Where(t => t != null)!);
                     }
-                    var article = EnTitle(hitE) ?? name;
-                    titles.AddRange(["Flag of " + article, "Flag of the " + article, "Flags of " + article, "Flags of the " + article]);
-                    foreach (var t in titles.Distinct())
-                        if (await PageAsync(t, ct) is { Html: { } html } pg)
-                        {
-                            Qids[name] = hitId;
-                            Qids[q] = hitId;
-                            return new Place(name, hitId, pg.Title!, html);
-                        }
+                    var article = EnTitle(hitE);
+                    var a = article ?? name;
+                    titles.AddRange(["Flag of " + a, "Flag of the " + a, "Flags of " + a, "Flags of the " + a]);
+                    foreach (var dem in Monolingual(hitE, "P1549", "en").Take(3)) titles.Add($"List of {dem} flags");
+                    titles.AddRange([$"List of {a} flags", "List of flags of " + a, "List of flags of the " + a]);
+                    var found = await ExistingAsync(titles, ct);
+                    var flagPage = found.FirstOrDefault(t => !IsListTitle(t));
+                    var listPage = found.FirstOrDefault(IsListTitle);
+                    var pages = new List<(string, PageKind)>();
+                    if (flagPage != null) pages.Add((flagPage, PageKind.Flag));
+                    if (listPage != null) pages.Add((listPage, PageKind.List));
+                    if (pages.Count == 0 && article != null) pages.Add((article, PageKind.Article));
+                    if (pages.Count == 0) continue;
+                    Qids[name] = hitId;
+                    Qids[q] = hitId;
+                    return new Place(name, hitId, pages, ClaimYear(hitE, "P571"), ClaimYear(hitE, "P576"));
                 }
                 if (ranked.Count > 0) break;
             }
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { if (Environment.GetEnvironmentVariable("MIDAD_DEBUG") != null) Console.Error.WriteLine("DBG " + ex); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
         // no Wikidata answer: the page by name, each word capitalised ("yugoslavia" -> "Flag of Yugoslavia")
         var title = System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(q.ToLowerInvariant()).Replace(" Of ", " of ").Replace(" The ", " the ").Replace(" And ", " and ");
-        foreach (var t in new[] { "Flag of " + q, "Flag of " + title, "Flag of the " + title })
-            if (await PageAsync(t, ct) is { Html: { } html } pg) return new Place(PageName(pg.Title!), null, pg.Title!, html);
-        // last: Wikipedia's search for "flag of ..."
         try
         {
-            using var sr = JsonDocument.Parse(Encoding(await DownloadAsync(
-                "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=" + Uri.EscapeDataString("flag of " + q), ct)));
-            foreach (var h in sr.RootElement.GetProperty("query").GetProperty("search").EnumerateArray())
+            var found = await ExistingAsync(["Flag of " + q, "Flag of " + title, "Flag of the " + title, "List of flags of " + title], ct);
+            if (found.Count > 0) return new Place(PageName(found[0]), null, found.Select(t => (t, IsListTitle(t) ? PageKind.List : PageKind.Flag)).ToList());
+            // last: Wikipedia's search for "flag of ...", then for the name itself (its article's flag)
+            foreach (var (search, flagOnly) in new[] { ("flag of " + q, true), (q, false) })
             {
-                var t = h.GetProperty("title").GetString()!;
-                if (!Regex.IsMatch(t, @"^(?:National\s+)?Flags?\s+of\s", RegexOptions.IgnoreCase)) continue;
-                if (await PageAsync(t, ct) is { Html: { } html } pg) return new Place(PageName(pg.Title!), null, pg.Title!, html);
+                using var sr = JsonDocument.Parse(Encoding(await DownloadAsync(
+                    "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=" + Uri.EscapeDataString(search), ct)));
+                foreach (var h in sr.RootElement.GetProperty("query").GetProperty("search").EnumerateArray())
+                {
+                    var t = h.GetProperty("title").GetString()!;
+                    var isFlag = Regex.IsMatch(t, @"^(?:National\s+)?Flags?\s+of\s", RegexOptions.IgnoreCase) || IsListTitle(t);
+                    if (flagOnly && isFlag) return new Place(PageName(t), null, [(t, IsListTitle(t) ? PageKind.List : PageKind.Flag)]);
+                    if (!flagOnly) return new Place(t, null, [(t, PageKind.Article)]);
+                }
             }
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
         return null;
+    }
+
+    private static bool IsAbbrev(string q) => q.Length is >= 2 and <= 6 && q.All(char.IsUpper);
+
+    private static bool IsListTitle(string t) => t.StartsWith("List of", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Which of these Wikipedia pages exist (redirects followed), in the order given; one request.</summary>
+    public static async Task<List<string>> ExistingAsync(IEnumerable<string> titles, CancellationToken ct = default)
+    {
+        var list = titles.Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList();
+        if (list.Count == 0) return [];
+        using var d = JsonDocument.Parse(Encoding(await DownloadAsync(
+            "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&titles=" + Uri.EscapeDataString(string.Join('|', list)), ct)));
+        if (!d.RootElement.TryGetProperty("query", out var qr)) return [];
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var key in new[] { "normalized", "redirects" })
+            if (qr.TryGetProperty(key, out var arr))
+                foreach (var x in arr.EnumerateArray()) map[x.GetProperty("from").GetString()!] = x.GetProperty("to").GetString()!;
+        var exists = new HashSet<string>(StringComparer.Ordinal);
+        if (qr.TryGetProperty("pages", out var pages))
+            foreach (var pg in pages.EnumerateArray())
+                if (!pg.TryGetProperty("missing", out _) && !pg.TryGetProperty("invalid", out _)) exists.Add(pg.GetProperty("title").GetString()!);
+        var result = new List<string>();
+        foreach (var t in list)
+        {
+            var f = t;
+            for (var i = 0; i < 3 && map.TryGetValue(f, out var to); i++) f = to;
+            if (exists.Contains(f) && !result.Contains(f)) result.Add(f);
+        }
+        return result;
+    }
+
+    private static IEnumerable<string> Monolingual(JsonElement ent, string prop, string lang)
+    {
+        if (!ent.TryGetProperty("claims", out var cl) || !cl.TryGetProperty(prop, out var arr)) yield break;
+        foreach (var c in arr.EnumerateArray())
+            if (c.GetProperty("mainsnak").TryGetProperty("datavalue", out var dv) && dv.GetProperty("value").TryGetProperty("language", out var l)
+                && l.GetString() == lang && dv.GetProperty("value").TryGetProperty("text", out var t))
+                yield return t.GetString()!;
+    }
+
+    private static int? ClaimYear(JsonElement ent, string prop)
+    {
+        if (!ent.TryGetProperty("claims", out var cl) || !cl.TryGetProperty(prop, out var arr)) return null;
+        foreach (var c in arr.EnumerateArray())
+            if (c.GetProperty("mainsnak").TryGetProperty("datavalue", out var dv) && dv.GetProperty("value").TryGetProperty("time", out var t)
+                && int.TryParse(t.GetString()!.TrimStart('+').Split('-')[0], out var y)) return y;
+        return null;
+    }
+
+    /// <summary>The flag in a country's own article (its infobox; the small flags of the states before / after are left out).</summary>
+    public static List<WikiFlag> ParseArticle(string country, string html, int? start, int? end)
+    {
+        var i = html.IndexOf("class=\"infobox", StringComparison.Ordinal);
+        if (i < 0) return [];
+        var box = html[i..Math.Min(html.Length, i + 20000)];
+        var list = new List<WikiFlag>();
+        foreach (Match m in Regex.Matches(box, @"<a href=""/wiki/File:(?<f>[^""]+)""[^>]*>\s*(?<img><img[^>]*>)"))
+        {
+            var file = WebUtility.HtmlDecode(Uri.UnescapeDataString(m.Groups["f"].Value)).Replace('_', ' ');
+            var w = Regex.Match(m.Groups["img"].Value, @"\bwidth=""(?<w>\d+)""");
+            var u = Regex.Match(m.Groups["img"].Value, @"\bsrc=""(?<u>[^""]+)""");
+            if (!w.Success || !u.Success) continue;
+            if (int.Parse(w.Groups["w"].Value) < 60 || !FlagWord.IsMatch(file) || NotAFlagFile.IsMatch(file.Replace(' ', '_'))) continue;
+            var current = start != null && end == null;
+            list.Add(new WikiFlag(country, file, start, end, current, "", "", FlagKind.National)
+                { ThumbUrl = "https:" + WebUtility.HtmlDecode(u.Groups["u"].Value), Section = country });
+            if (list.Count == 2) break;
+        }
+        return list;
     }
 
     // sovereign state, country, historical country, state, state with limited recognition, empire, kingdom, realm,
@@ -324,6 +532,12 @@ public static class WikiFlags
     {
         var part = FilePart(f);
         if (part != null) return ShareStem(part, country) && !OtherStem(part, country) ? null : part;
+        // "Flag of North Korea.svg" under Korea: another state with the country's name in its own
+        if (Regex.Match(f.FileTitle, @"^(?:Flag|Flags) of (?:the )?(?<x>(?:North|South|East|West|Northern|Southern|Eastern|Western|Upper|Lower)\s[^(,;.]+?)\s*(?:\.\w+$|\(|\s(?:with|without|in|post)\b)") is { Success: true } nm
+            && ShareStem(nm.Groups["x"].Value, country) && OtherStem(nm.Groups["x"].Value, country)) return nm.Groups["x"].Value.Trim();
+        // the GDR's flag, its section "East Germany": that state
+        if (Regex.IsMatch(f.State, @"^(?:North|South|East|West|Northern|Southern|Eastern|Western)\s\S+$") && OtherStem(f.State, country) && FilePart(f) == null
+            && !Regex.IsMatch(f.FileTitle, @"^(?:Flag|Flags) of (?:the )?" + Regex.Escape(country) + @"\b", RegexOptions.IgnoreCase)) return f.State;
         if (f.State.Length > 0 && ShareStem(f.State, country)) return null;
         foreach (var c in new[] { f.State, f.Section })
         {
@@ -341,7 +555,7 @@ public static class WikiFlags
     /// </summary>
     public static string? FilePart(WikiFlag f)
     {
-        var parts = Regex.Matches(f.FileTitle, @"(?:Flag|Flags) of (?:the )?(?<x>[^(,;.]+?)\s*\((?<y>[^)]*)\)").ToList();
+        var parts = Regex.Matches(f.FileTitle, @"(?:Flag|Flags) of (?:the )?(?<x>[^(,;.]+?)\s*\((?<y>[^)]*)\)", RegexOptions.IgnoreCase).ToList();
         if (parts.Count == 0) return null;
         foreach (var m in parts.OrderBy(m => ShareStem(m.Groups["x"].Value, f.Country) && !OtherStem(m.Groups["x"].Value, f.Country) ? 0 : 1))
         {
@@ -404,6 +618,7 @@ public static class WikiFlags
         {
             var s2 = b.GetProperty("s").GetProperty("value").GetString()!;
             var label = b.TryGetProperty("sLabel", out var l) ? l.GetProperty("value").GetString() ?? "" : "";
+            if (label.Length > 0 && !Regex.IsMatch(label, @"^Q[0-9]+$")) Qids.TryAdd(label, s2.Split('/').Last());
             var file = Uri.UnescapeDataString(b.GetProperty("flag").GetProperty("value").GetString()!.Split('/').Last()).Replace('_', ' ');
             var self = s2.EndsWith("/" + qid, StringComparison.Ordinal);
             int? from = Year(b, "start"), to = Year(b, "end");
@@ -450,34 +665,54 @@ public static class WikiFlags
     }
 
     /// <summary>Reads the flags out of the page's HTML, in page order, then newest first.</summary>
-    public static List<WikiFlag> Parse(string country, string html)
+    public static List<WikiFlag> Parse(string country, string html) => Parse(country, html, PageKind.Flag);
+
+    /// <summary>
+    /// As above, for a "Flag of" page or a "List of ... flags" page (there each section says what its flags are);
+    /// links gets the "Main article" links under national and province sections.
+    /// </summary>
+    public static List<WikiFlag> Parse(string country, string html, PageKind page, List<(FlagKind Kind, string Title)>? links = null)
     {
-        // the page as a list of headings and file links, in order
-        var tokens = Regex.Matches(html, @"<h(?<lv>[2-4])[^>]*>(?<h>.*?)</h\k<lv>>|<a href=""/wiki/File:(?<f>[^""]+)""");
+        var isList = page == PageKind.List;
+        // the page as a list of headings, "Main article" notes and file links, in order
+        var tokens = Regex.Matches(html, @"<h(?<lv>[2-4])[^>]*>(?<h>.*?)</h\k<lv>>|<div[^>]*class=""hatnote[^""]*""[^>]*>(?<hn>.*?)</div>|<a href=""/wiki/File:(?<f>[^""]+)""", RegexOptions.Singleline);
         var flags = new List<WikiFlag>();
         var heading = "";
-        var skipping = false;
+        var h2 = "";
+        var skipping = isList; // a list page's lead has no flags of its own
         var h2Skip = false;
-        var flagLinks = new List<(int Index, string File, string Heading)>();
+        FlagKind? secKind = null;
+        var flagLinks = new List<(int Index, string File, string Heading, FlagKind? Section)>();
         for (var i = 0; i < tokens.Count; i++)
         {
             var t = tokens[i];
             if (t.Groups["h"].Success)
             {
                 var text = Text(t.Groups["h"].Value);
-                if (t.Groups["lv"].Value == "2") { h2Skip = SkipSection.IsMatch(text); skipping = h2Skip; }
+                if (text == "Contents") continue;
+                if (t.Groups["lv"].Value == "2") { h2Skip = SkipSection.IsMatch(text); skipping = h2Skip; h2 = text; }
                 else skipping = h2Skip || SkipSection.IsMatch(text);
                 heading = text;
+                if (isList) secKind = t.Groups["lv"].Value == "2" ? ListKind(text) ?? FlagKind.National : ListKind(text) ?? ListKind(h2) ?? FlagKind.National;
+                continue;
+            }
+            if (t.Groups["hn"].Success)
+            {
+                if (skipping || links == null) continue;
+                var kindHere = isList ? secKind : SubdivisionWords.IsMatch(heading) ? FlagKind.Subdivision : null;
+                if (kindHere is FlagKind.Subdivision or FlagKind.National)
+                    foreach (Match l in Regex.Matches(t.Groups["hn"].Value, @"href=""/wiki/(?<t>[^""#:]+)"""))
+                        links.Add((kindHere.Value, WebUtility.HtmlDecode(Uri.UnescapeDataString(l.Groups["t"].Value)).Replace('_', ' ')));
                 continue;
             }
             if (skipping) continue;
             var file = WebUtility.HtmlDecode(Uri.UnescapeDataString(t.Groups["f"].Value)).Replace('_', ' ');
             if (NotAFlagFile.IsMatch(file.Replace(' ', '_'))) continue;
-            flagLinks.Add((i, file, heading));
+            flagLinks.Add((i, file, heading, secKind));
         }
         for (var k = 0; k < flagLinks.Count; k++)
         {
-            var (i, file, head) = flagLinks[k];
+            var (i, file, head, listKind) = flagLinks[k];
             // the caption: everything up to the next flag (the small vexillology icons belong to this one)
             var start = tokens[i].Index + tokens[i].Length;
             var end = k + 1 < flagLinks.Count ? tokens[flagLinks[k + 1].Index].Index : Math.Min(html.Length, start + 20000);
@@ -528,6 +763,8 @@ public static class WikiFlags
             {
                 from = int.Parse(open.Groups["a"].Value); current = true; // "Flag of Syria (2025-)"
             }
+            // "Flag of Korea (1884).svg": one year in the name, the year it was made
+            if (from == null && Regex.Match(file, @"\((?:c\.\s*)?(?<y>1[5-9]\d\d|20\d\d)(?:[,)]| )") is { Success: true } one) from = int.Parse(one.Groups["y"].Value);
             if (from != null && to != null && to < from) (from, to) = (to, from);
 
             var fileWords = file.Replace(" of ", " ");
@@ -541,6 +778,9 @@ public static class WikiFlags
             else if (lead.StartsWith("Use ", StringComparison.Ordinal))                    // the boxes at the top: "Use Civil and state flag"
                 kind = Regex.IsMatch(lead, @"national flag|state flag|civil flag|civil and state", RegexOptions.IgnoreCase) ? FlagKind.National : FlagKind.Other;
             else kind = FlagKind.National;
+            // a list page: the section says what the flag is; in the national / historical part the file name can
+            // still say ensign, standard, governorate ...
+            if (listKind is { } lk && (lk != FlagKind.National || kind == FlagKind.National)) kind = lk;
 
             // "Flag of Egypt" shown on Iraq's page (same design): another country's flag, unless its own years are in the name
             var other = Regex.Match(file, @"^(?:Flag|Civil flag|State flag|National flag|Flags) of (?:the )?(?<x>[^(.,]+)");
@@ -567,7 +807,7 @@ public static class WikiFlags
             // the history part counts more than the design / colour tables
             var hist = g.OrderBy(f => DesignPart.IsMatch(f.Section) ? 1 : 0).ToList();
             var withYears = g.FirstOrDefault(f => f.AdoptedYears.Length > 0) ?? hist.FirstOrDefault(f => f.From != null && !f.FromTopBox) ?? g.FirstOrDefault(f => f.From != null) ?? g.First();
-            var kind = g.Any(f => f.Kind == FlagKind.National) ? FlagKind.National : g.First().Kind;
+            var kind = g.Select(f => f.Kind).Min();
             var state = CleanState(hist.Select(f => f.State).FirstOrDefault(x => x.Length > 0) ?? "");
             var section = hist.Select(f => f.Section).FirstOrDefault(x => x.Length > 0 && !DesignPart.IsMatch(x)) ?? "";
             merged.Add(withYears with { Kind = kind, State = state, Section = section, Current = g.Any(f => f.Current) && (withYears.To == null || withYears.To >= DateTime.Now.Year - 1) });
@@ -612,6 +852,21 @@ public static class WikiFlags
             .ThenByDescending(x => x.f.From ?? int.MinValue)
             .ThenBy(x => x.i)
             .Select(x => x.f).ToList();
+    }
+
+    private static readonly Regex ListPolitical = new(@"\b(politic|part(y|ies)|rebel|movement|opposition|insurgen|militia|separatis|independence|revolution|reunification|unification|resistance|nationalis|islamis|jihad|faction)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ListSubdivision = new(@"\b(governorates?|provinces?|regions?|states and|federal states|subdivisions?|municipal|cities|city|towns?|districts?|count(y|ies)|oblasts?|krais?|prefectures?|cantons?|territories|departments of|emirates of|first-level|second-level|administrative|autonomous|voivodeships?|states?$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ListOther = new(@"\b(standards?|royal|monarchs?|imperial family|military|army|navy|naval|air force|defen[cs]e|armed|marine|coast guard|government|governmental|departments?|ministr|corporat|compan|law enforcement|police|customs|olympic|sports?|religio|ethnic|tribal|loya jirga|majlis|offices?|house flags?|yachts?|ensigns?|jacks?|presiden|leaders?|diplomatic|organi[sz]ations?|universit|schools?|audit|police|border|intelligence|security|guards?|other uses|miscellaneous|commercial|merchant|civil service|parliament|assembly|courts?)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ListNational = new(@"\b(national|historical|history|historic|current|state flags?|civil|flags? of|former|colonial)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>What a "List of ... flags" section holds (null: say nothing, the section above decides).</summary>
+    public static FlagKind? ListKind(string heading)
+    {
+        if (ListPolitical.IsMatch(heading)) return FlagKind.Political;
+        if (ListOther.IsMatch(heading)) return FlagKind.Other;
+        if (ListSubdivision.IsMatch(heading)) return FlagKind.Subdivision;
+        if (ListNational.IsMatch(heading)) return FlagKind.National;
+        return null;
     }
 
     private static readonly Regex DesignPart = new(@"^(design|colou?rs?|colou?r scheme|construction|specifications?|symbolism|gallery)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -747,10 +1002,17 @@ public static class WikiFlags
     public static async Task<string?> QidAsync(string name, CancellationToken ct = default)
     {
         if (Qids.TryGetValue(name, out var q)) return q;
-        var url = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=1&search=" + Uri.EscapeDataString(name);
+        // the item called exactly that (Rhodesia, not Zimbabwe, which has "Rhodesia" as an old name), else the first
+        var lang = Regex.IsMatch(name, @"\p{IsArabic}") ? "ar" : "en";
+        var url = $"https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language={lang}&uselang=en&type=item&limit=7&search=" + Uri.EscapeDataString(name);
         using var s = JsonDocument.Parse(Encoding(await DownloadAsync(url, ct)));
-        var hit = s.RootElement.GetProperty("search").EnumerateArray().FirstOrDefault();
-        if (hit.ValueKind != JsonValueKind.Object) return null;
+        if (!s.RootElement.TryGetProperty("search", out var arr)) return null;
+        var hits = arr.EnumerateArray().ToList();
+        if (hits.Count == 0) return null;
+        bool Exact(JsonElement h, string type) => h.TryGetProperty("match", out var m) && m.GetProperty("type").GetString() == type && Same(m.GetProperty("text").GetString() ?? "", name);
+        var hit = hits.FirstOrDefault(h => Exact(h, "label"));
+        if (hit.ValueKind != JsonValueKind.Object) hit = hits.FirstOrDefault(h => Exact(h, "alias"));
+        if (hit.ValueKind != JsonValueKind.Object) hit = hits[0];
         return Qids[name] = hit.GetProperty("id").GetString()!;
     }
 

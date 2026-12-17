@@ -102,7 +102,10 @@ public sealed class FlagLibrary
 
     private Dictionary<string, int[]>? _starts;
     /// <summary>Start years per country, sorted (rebuilt after the list changes).</summary>
-    private Dictionary<string, int[]> Starts => _starts ??= Entries.Where(e => e.Year != null).GroupBy(e => e.CountryKey)
+    // forms of a flag (state flag, civil flag, vertical) do not end the main flag
+    private static bool IsForm(FlagEntry e) => e.Source != null && WikiFlags.IsVariant(e.Source);
+
+    private Dictionary<string, int[]> Starts => _starts ??= Entries.Where(e => e.Year != null && !IsForm(e)).GroupBy(e => e.CountryKey)
         .ToDictionary(g => g.Key, g => g.Select(e => e.Year!.Value).Distinct().OrderBy(y => y).ToArray());
 
     /// <summary>
@@ -113,7 +116,6 @@ public sealed class FlagLibrary
     {
         if (e.To != null) return e.To;
         if (e.Year is not { } y) return null;
-        if (e.Current) return DateTime.Now.Year;
         var next = Starts.TryGetValue(e.CountryKey, out var ys) ? ys.FirstOrDefault(v => v > y) : 0;
         return next != 0 ? next - 1 : DateTime.Now.Year;
     }
@@ -125,7 +127,8 @@ public sealed class FlagLibrary
     {
         if (e.Year == null) return "year unknown";
         var end = EndOf(e);
-        var now = e.Current || (e.To == null && IsNewest(e));
+        // per the user: only today's flag is "to now"; an old flag saved as current ends when the next one began
+        var now = e.To == null && IsNewest(e);
         return now ? $"{e.Year} to now" : end == null || end <= e.Year ? $"{e.Year}" : $"{e.Year} to {end}";
     }
 
@@ -160,6 +163,21 @@ public sealed class FlagLibrary
     }
 
     public void Changed() => _starts = null;
+
+    /// <summary>Takes a flag out of the library (its picture goes to the Recycle Bin).</summary>
+    public void Remove(FlagEntry e)
+    {
+        var path = PathOf(e);
+        if (System.IO.File.Exists(path))
+        {
+            if (OperatingSystem.IsWindows())
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            else System.IO.File.Delete(path);
+        }
+        Entries.Remove(e);
+        _starts = null;
+        SaveIndex();
+    }
 
     /// <summary>
     /// Search by country name and / or year, both in one box (per the user): "egypt" gives every Egyptian flag,

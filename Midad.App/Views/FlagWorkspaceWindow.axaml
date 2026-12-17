@@ -19,11 +19,15 @@
       <TextBlock Text="{Binding ProgressText}" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Foreground="{StaticResource DimTextBrush}" />
     </StackPanel>
     <TextBlock Grid.Row="1" Text="{Binding Status}" Foreground="{StaticResource DimTextBrush}" TextWrapping="Wrap" Margin="0,10,0,6" />
-    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="18" Margin="0,0,0,8">
-      <CheckBox Content="Hide flags already in my library" IsChecked="{Binding HideOwned}" />
-      <CheckBox Content="Hide province and city flags" IsChecked="{Binding HideProvinces}" />
-      <CheckBox Content="Show ensigns, standards and other flags" IsChecked="{Binding ShowOther}" />
-    </StackPanel>
+    <DockPanel Grid.Row="2" Margin="0,0,0,8">
+      <CheckBox DockPanel.Dock="Right" Content="Hide flags already in my library" IsChecked="{Binding HideOwned}" />
+      <StackPanel Orientation="Horizontal" Spacing="16">
+        <TextBlock Classes="lbl" Text="Also show" VerticalAlignment="Center" />
+        <CheckBox Content="Political" IsChecked="{Binding ShowPolitical}" ToolTip.Tip="Parties, movements, rebel groups" />
+        <CheckBox Content="Provinces and states" IsChecked="{Binding ShowProvinces}" ToolTip.Tip="Governorates, provinces, states, cities (and their own Wikipedia pages)" />
+        <CheckBox Content="Ensigns, standards, other" IsChecked="{Binding ShowOther}" ToolTip.Tip="Military, naval, royal and presidential flags, government offices" />
+      </StackPanel>
+    </DockPanel>
 
     <ListBox Grid.Row="3" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="{StaticResource PanelAltBrush}"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
