@@ -74,6 +74,7 @@ public partial class MainWindowViewModel : ViewModelBase
         foreach (var name in AllOptionNames) OnPropertyChanged("Show" + name);
         OnPropertyChanged(nameof(ShowStripeOptions));
         OnPropertyChanged(nameof(ShowDashOptions));
+        OnPropertyChanged(nameof(ShowBrushDash));
         OnPropertyChanged(nameof(SizeMax));
         OnPropertyChanged(nameof(ActiveSize));
         StatusMessage = $"{value.Name} tool";
@@ -128,6 +129,10 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private int _lineTypeIndex; // 0 = Curvy, 1 = Sharp
     [ObservableProperty] private double _lineJoints = 3;
     [ObservableProperty] private int _lineStyleIndex;
+    [ObservableProperty] private int _brushDash = 20;
+    [ObservableProperty] private int _brushGap = 12;
+    /// <summary>Occupation brush gaps: 0 = see-through, 1 = the other colour.</summary>
+    [ObservableProperty] private int _brushGapIndex;
     [ObservableProperty] private int _dashLength = 18;
     [ObservableProperty] private int _dashGap;
     [ObservableProperty] private int _dashColorsIndex = 1;

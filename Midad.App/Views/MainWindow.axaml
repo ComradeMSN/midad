@@ -39,6 +39,11 @@
       <Setter Property="Background" Value="{StaticResource ActiveEraBrush}" />
       <Setter Property="BorderBrush" Value="{Binding BarBrush}" />
     </Style>
+    <!-- the layer linked to the selected one (map layer / its occupation layer): amber bar -->
+    <Style Selector="Border.row.linked">
+      <Setter Property="BorderBrush" Value="#E0A030" />
+      <Setter Property="Background" Value="#33E0A030" />
+    </Style>
     <!-- Tooltips open above buttons, never on top of the neighbouring icons -->
     <Style Selector="Button.flat, ToggleButton.flat, RadioButton.seg">
       <Setter Property="ToolTip.Placement" Value="Top" />
@@ -66,7 +71,7 @@
     </Style>
   </Window.Styles>
 
-  <Grid RowDefinitions="24,34,28,*,26">
+  <Grid RowDefinitions="24,Auto,28,*,26">
 
     <!-- Row 1: menu and language switcher -->
     <Border Grid.Row="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
@@ -165,7 +170,7 @@
     </Border>
 
     <!-- Row 2: quick actions and dynamic tool options -->
-    <Border Grid.Row="1" Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
+    <Border Grid.Row="1" MinHeight="34" Background="{StaticResource PanelAltBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,0,0,1">
       <DockPanel Margin="4,0">
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
           <Button Classes="flat" ToolTip.Tip="New map (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="New document"><Path Classes="icon" Data="{x:Static m:Icons.New}" /></Button>
@@ -184,8 +189,8 @@
           <TextBlock Text="{Binding SelectedTool.Name}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0" />
         </StackPanel>
 
-        <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <!-- the options wrap onto a second row when the window is too narrow (per the user) -->
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" ItemSpacing="0" LineSpacing="2" Margin="0,3">
             <StackPanel Classes="opt" IsVisible="{Binding ShowSize}" ToolTip.Tip="Width in map pixels. [ and ] or Alt+Wheel change it while you work.">
               <TextBlock Classes="lbl" Text="Size" />
               <c:NumericStepper Width="62" Minimum="1" Maximum="{Binding SizeMax}" Value="{Binding ActiveSize}" />
@@ -252,8 +257,20 @@
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
                 <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Solid colour." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Grid Width="16" Height="16"><Path Classes="iconfill" Data="{x:Static m:Icons.FillSolid}" /></Grid></RadioButton>
-                <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Occupation stripes: the colour goes into a striped layer above this one (made the first time). Width, gap, angle and colours stay editable: select the striped layer and change them." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.FillStripes}" /></RadioButton>
+                <RadioButton Classes="seg" GroupName="pattern" Padding="5,0" ToolTip.Tip="Occupation. Bucket: stripes in this map layer's occupation layer (Global Stack, made the first time; width, gap, angle and colours stay editable). Brush: a dashed stroke, paint then a gap, over and over." IsChecked="{Binding PatternIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.FillStripes}" /></RadioButton>
               </StackPanel>
+              </Border>
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowBrushDash}" Spacing="3">
+              <TextBlock Classes="lbl" Text="Dash" />
+              <c:NumericStepper Width="50" Minimum="1" Maximum="500" Value="{Binding BrushDash}" ToolTip.Tip="How long each painted dash is, in pixels" />
+              <TextBlock Classes="lbl" Text="Gap" />
+              <c:NumericStepper Width="50" Minimum="0" Maximum="500" Value="{Binding BrushGap}" ToolTip.Tip="How long each stop is, in pixels" />
+              <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Classes="seg" GroupName="brushgap" Padding="6,0" Content="Clear" ToolTip.Tip="The stops are left see-through" IsChecked="{Binding BrushGapIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                  <RadioButton Classes="seg" GroupName="brushgap" Padding="6,0" Content="2nd colour" ToolTip.Tip="The stops are painted with the other colour (secondary)" IsChecked="{Binding BrushGapIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+                </StackPanel>
               </Border>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowStripeOptions}" Spacing="3">
@@ -271,9 +288,9 @@
                 </StackPanel>
               </Border>
               <Button Classes="flat" Width="18" Height="18" Padding="0" Background="{Binding StripeColor2Brush}" BorderBrush="#FFFFFF" BorderThickness="1"
-                      Command="{Binding StripeColor2FromPrimaryCommand}" ToolTip.Tip="Stripe colour 2: click to set it to your paint colour" />
+                      Command="{Binding StripeColor2FromPrimaryCommand}" ToolTip.Tip="Stripe colour 2: click to set it to your secondary colour" />
               <Button Classes="flat" Width="18" Height="18" Padding="0" Background="{Binding StripeColor3Brush}" BorderBrush="#FFFFFF" BorderThickness="1"
-                      Command="{Binding StripeColor3FromPrimaryCommand}" ToolTip.Tip="Stripe colour 3: click to set it to your paint colour" />
+                      Command="{Binding StripeColor3FromPrimaryCommand}" ToolTip.Tip="Stripe colour 3: click to set it to your secondary colour" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowSample}">
               <TextBlock Classes="lbl" Text="Sample" />
@@ -332,7 +349,7 @@
                 <RadioButton Classes="seg" GroupName="movemode" Padding="6,0" Content="Selection" ToolTip.Tip="Move Selection: drag only the outline, the pixels stay. Press M again to switch." IsChecked="{Binding MoveModeIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
               </StackPanel>
               </Border>
-              <ToggleButton Classes="flat" Width="NaN" Padding="6,0" Height="22" Margin="6,0,0,0" Content="From Centre" IsChecked="{Binding ResizeFromCentre}"
+              <ToggleButton Classes="flat hl" Width="NaN" Padding="6,0" Height="22" Margin="6,0,0,0" Content="From Centre" IsChecked="{Binding ResizeFromCentre}"
                             ToolTip.Tip="Resize from the centre: the middle of the image stays put while you drag a handle (Ctrl+Alt+C; or hold Alt while dragging)" />
               <Button Classes="flat" Width="NaN" Padding="6,0" Height="22" Content="Fit to Map" Command="{Binding FitToMapCommand}"
                       ToolTip.Tip="Fit to Map (Ctrl+Alt+F): as big as fits the map, keeping its shape, centred" />
@@ -387,8 +404,8 @@
               <TextBox Classes="num" Width="140" Text="{Binding LibraryFolder}" IsReadOnly="True" />
               <Button Classes="flat" Width="NaN" Padding="8,0" Content="Open Library..." Command="{Binding NotYetCommand}" CommandParameter="Flag library (Phase 3)" />
             </StackPanel>
-          </StackPanel>
-        </ScrollViewer>
+          </WrapPanel>
+
       </DockPanel>
     </Border>
 
@@ -569,7 +586,11 @@
           <Border DockPanel.Dock="Top" IsVisible="{Binding SelectedLayer.IsGlow, FallbackValue=False}" Margin="6,0,6,4" Padding="6,4"
                   BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3">
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="The glow comes from these border / coastline colours. + then click a colour on the map to add one; right-click a chip to remove it.">
+              <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="The map layer the glow comes from (never flags or labels). The main map layer follows the shown era; a name picks that layer in every era.">
+                <TextBlock Classes="lbl" Text="Layer" VerticalAlignment="Center" />
+                <ComboBox Classes="compact" Width="200" ItemsSource="{Binding GlowSourceChoices}" SelectedItem="{Binding GlowSourceChoice}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="Lines of these colours glow, each in its own colour (red borders red, black borders black). + then click a colour on the map to add one; right-click a chip to remove it.">
                 <TextBlock Classes="lbl" Text="From" VerticalAlignment="Center" />
                 <ItemsControl ItemsSource="{Binding GlowColors}" VerticalAlignment="Center">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -583,9 +604,7 @@
                         ToolTip.Tip="Add a colour the glow comes from: click +, then click the colour on the map (a coastline, for example)">
                   <Path Classes="icon" Data="{x:Static m:Icons.Plus}" />
                 </Button>
-                <TextBlock Classes="lbl" Text="Colour" Margin="8,0,0,0" VerticalAlignment="Center" />
-                <Border Width="18" Height="18" Background="{Binding GlowColorBrush}" BorderBrush="#FFFFFF" BorderThickness="1" Cursor="Hand"
-                        PointerPressed="GlowTint_Pressed" ToolTip.Tip="The glow's own colour: click to use your primary colour" />
+
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="4">
                 <TextBlock Classes="lbl" Text="Radius" VerticalAlignment="Center" />
@@ -607,7 +626,7 @@
               <Button Classes="flat" ToolTip.Tip="New Era: a new era folder with one empty layer" Command="{Binding NewEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.NewEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Clone Era (Ctrl+Shift+Y): copy the whole era, all layers and pixels, as a new era to edit" Command="{Binding CloneEraCommand}"><Path Classes="icon" Data="{x:Static m:Icons.CloneEra}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Add Border Glow: a live soft glow around the black and red borders (settings appear under the layer list)" Command="{Binding AddGlowFxCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Glow}" /></Button>
-              <ToggleButton Classes="flat" IsChecked="{Binding IsPinAligning, Mode=OneWay}" Command="{Binding PinAlignCommand}"
+              <ToggleButton Classes="flat hl" IsChecked="{Binding IsPinAligning, Mode=OneWay}" Command="{Binding PinAlignCommand}"
                             ToolTip.Tip="Pin Alignment (Ctrl+Shift+A): line up the selected reference picture with the map by clicking matching places. Click again or Enter to apply"><Path Classes="icon" Data="{x:Static m:Icons.Pin}" /></ToggleButton>
               <Button Classes="flat" ToolTip.Tip="Duplicate Layer (Ctrl+Shift+D): a copy of the selected layer or era, pixels included" Command="{Binding DuplicateLayerCommand}"><Path Classes="icon" Data="{x:Static m:Icons.Copy}" /></Button>
               <Button Classes="flat" ToolTip.Tip="Merge Layer Down (Ctrl+E): draw this layer onto the one below it" Command="{Binding MergeLayerDownCommand}"><Path Classes="icon" Data="{x:Static m:Icons.MergeDown}" /></Button>
@@ -621,7 +640,7 @@
           <TreeView Name="LayerTree" Classes="layers" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding CurrentLayers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" SelectionMode="Multiple" Background="Transparent">
             <TreeView.ItemTemplate>
               <TreeDataTemplate ItemsSource="{Binding Children}">
-                <Border Classes="row" Classes.activeEra="{Binding IsActiveEra}" BorderThickness="3,0,0,0" Height="34">
+                <Border Classes="row" Classes.activeEra="{Binding IsActiveEra}" Classes.linked="{Binding IsLinkHighlight}" BorderThickness="3,0,0,0" Height="34">
                   <Border.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="Mode">
@@ -641,6 +660,7 @@
                       <MenuItem Header="Clone Era" Tag="clone" Click="LayerMenu_Click" />
                       <MenuItem Header="Merge Down" Tag="merge" Click="LayerMenu_Click" />
                       <MenuItem Header="Pin Alignment (line up with the map)" Tag="pin" Click="LayerMenu_Click" IsVisible="{Binding IsRaster}" />
+                      <MenuItem Header="Go to Linked Layer (map / occupation)" Tag="linked" Click="LayerMenu_Click" IsVisible="{Binding IsRaster}" />
                       <MenuItem Header="Layer Type">
                         <MenuItem Header="Map (fills and borders)" Tag="role:EraMap" Click="LayerMenu_Click" />
                         <MenuItem Header="Topography (Multiply)" Tag="role:Topography" Click="LayerMenu_Click" />

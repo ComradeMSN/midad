@@ -270,6 +270,8 @@ public static class DocumentIO
         public List<ManifestNode>? Children { get; set; }
         public GlowSettings? Glow { get; set; }
         public StripeStyle? Stripes { get; set; }
+        public string? Id { get; set; }
+        public string? LinkId { get; set; }
     }
 
     private sealed record ManifestV1Layer(string Name, string Folder);
@@ -304,6 +306,7 @@ public static class DocumentIO
                 Blend = n.BlendMode, Expanded = n.IsExpanded, ActiveEra = n.IsActiveEra, Group = n.Group,
                 Glow = n.Role == LayerRole.Glow ? n.Glow : null,
                 Stripes = n.Stripes,
+                Id = n.Id, LinkId = n.LinkId,
             };
             if (n.Pixels != null)
             {
@@ -399,7 +402,9 @@ public static class DocumentIO
                     IsVisible = n.Visible, IsLocked = n.Locked, Opacity = n.Opacity, BlendMode = n.Blend, IsExpanded = n.Expanded, IsActiveEra = n.ActiveEra, Group = n.Group,
                     Glow = n.Glow,
                     Stripes = n.Stripes,
+                    LinkId = n.LinkId,
                 };
+                if (!string.IsNullOrEmpty(n.Id)) node.Id = n.Id;
                 if (n.Folder != null)
                 {
                     node.Pixels = doc.NewBuffer();

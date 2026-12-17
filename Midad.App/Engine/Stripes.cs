@@ -45,6 +45,12 @@ public static class Stripes
         return (colors, gaps);
     });
 
+    private static float AxisFactor(double angle)
+    {
+        var r = angle * Math.PI / 180;
+        return (float)(Math.Abs(Math.Cos(r)) + Math.Abs(Math.Sin(r)));
+    }
+
     /// <summary>Draws a striped layer's tile (like DrawTileUncached, with the layer's alpha and blend in paint).</summary>
     public static bool DrawTile(SKCanvas canvas, TileBuffer buffer, StripeStyle s, int tx, int ty, SKRect dst, SKSamplingOptions sampling, SKPaint? paint)
     {
@@ -54,7 +60,10 @@ public static class Stripes
         var m = SKMatrix.CreateTranslation(dst.Left, dst.Top)
             .PreConcat(SKMatrix.CreateScale(k, k))
             .PreConcat(SKMatrix.CreateTranslation(-tx * T, -ty * T))
-            .PreConcat(SKMatrix.CreateRotationDegrees((float)s.Angle));
+            .PreConcat(SKMatrix.CreateRotationDegrees((float)s.Angle))
+            // widths count pixels along a row / column, not across the slant (per the user): a 1 px
+            // stripe is then a connected staircase at every angle, never pixels touching only at corners
+            .PreConcat(SKMatrix.CreateScale(AxisFactor(s.Angle), 1));
         var (colors, gaps) = Patterns(s);
         canvas.SaveLayer(dst, paint);
         canvas.ClipRect(dst);

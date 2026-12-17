@@ -113,30 +113,46 @@ public sealed class CanvasDocument : IDisposable
 
     public IEnumerable<LayerNode> RasterLayers() => AllNodes().Where(n => n.Pixels != null);
 
-    public static bool IsOnTopRole(LayerRole r) => r is LayerRole.Flags or LayerRole.Labels or LayerRole.Cities;
+    /// <summary>
+    /// Drawing order of layer types, bottom first: base, map, occupation, topography, glow,
+    /// reference, labels, cities, flags (flags on top, so topography never darkens them).
+    /// </summary>
+    public static int RoleRank(LayerRole r) => r switch
+    {
+        LayerRole.Base => 0,
+        LayerRole.EraMap or LayerRole.Folder or LayerRole.EraFolder => 1,
+        LayerRole.Occupation => 2,
+        LayerRole.Topography => 3,
+        LayerRole.Glow => 4,
+        LayerRole.Reference => 5,
+        LayerRole.Labels => 6,
+        LayerRole.Cities => 7,
+        LayerRole.Flags => 8,
+        _ => 1,
+    };
 
     /// <summary>Raster layers in drawing order (bottom first), with their effective opacity; hidden ones included.</summary>
     public List<(LayerNode Node, double Opacity, bool Visible)> DrawOrder()
     {
         var result = new List<(LayerNode, double, bool)>();
-        // Flags, labels and city marks sit on top of everything, Topography included (per the user):
-        // they are drawn after the Global Stack, in their own order.
-        var onTop = new List<(LayerNode, double, bool)>();
-        var deferTop = false;
+        var shown = new Dictionary<string, bool>();
         void Add(LayerNode n, double parentOpacity, bool parentVisible)
         {
             var op = parentOpacity * n.Opacity / 100.0;
             var vis = parentVisible && n.IsVisible;
-            if (n.Pixels != null) (deferTop && IsOnTopRole(n.Role) ? onTop : result).Add((n, op, vis));
+            shown[n.Id] = vis;
+            if (n.Pixels != null) result.Add((n, op, vis));
             for (var i = n.Children.Count - 1; i >= 0; i--) Add(n.Children[i], op, vis);
         }
         for (var i = Globals.Count - 1; i >= 0; i--) if (Globals[i].Role == LayerRole.Base) Add(Globals[i], 1, true);
-        deferTop = true;
         for (var i = Eras.Count - 1; i >= 0; i--) Add(Eras[i], 1, true);
-        deferTop = false;
         for (var i = Globals.Count - 1; i >= 0; i--) if (Globals[i].Role != LayerRole.Base) Add(Globals[i], 1, true);
-        result.AddRange(onTop);
-        return result;
+        // An occupation layer belongs to one map layer: it is drawn only while that layer is.
+        for (var i = 0; i < result.Count; i++)
+            if (result[i].Item1.LinkId is { } link && shown.TryGetValue(link, out var linkShown) && !linkShown)
+                result[i] = (result[i].Item1, result[i].Item2, false);
+        // Fixed order of layer types (per the user), bottom to top; the panel order counts within a type.
+        return result.Select((l, i) => (l, i)).OrderBy(x => RoleRank(x.l.Item1.Role)).ThenBy(x => x.i).Select(x => x.l).ToList();
     }
 
     /// <summary>What gets drawn, bottom first. Rebuilt on the UI thread; readers just take the array.</summary>

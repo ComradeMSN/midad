@@ -79,6 +79,8 @@ public static class Icons
     public static Geometry BendCurvy { get; } = P("M2,12 C4,2 8,2 8,8 C8,14 12,14 14,4");
     public static Geometry BendSharp { get; } = P("M2,12 L5.5,4 L10,12 L14,4");
     public static Geometry FillSolid { get; } = P("M2,2 H14 V14 H2 Z");
+    /// <summary>Occupation layer: a flag-like zone with diagonal hatching.</summary>
+    public static Geometry Occupation { get; } = P("M2.5,3.5 H13.5 V12.5 H2.5 Z M2.5,8.5 L7.5,3.5 M2.5,12.5 L11.5,3.5 M6.5,12.5 L13.5,5.5 M10.5,12.5 L13.5,9.5");
     public static Geometry FillStripes { get; } = P("M2.5,2.5 H13.5 V13.5 H2.5 Z M2.5,8 L8,2.5 M2.5,13.5 L13.5,2.5 M8,13.5 L13.5,8");
     public static Geometry LineSolid { get; } = P("M2,8 H14");
     public static Geometry LinePin { get; } = P("M2.5,13.5 L9,7");

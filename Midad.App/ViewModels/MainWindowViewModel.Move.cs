@@ -470,9 +470,19 @@ public partial class MainWindowViewModel
         var era = ActiveEra;
         if (era == null) { StatusMessage = "Make an era first to paste a reference into"; return; }
         var node = new LayerNode("Pasted reference", LayerRole.Reference, Avalonia.Media.Colors.Transparent, era) { Pixels = Document.NewBuffer() };
-        AddNode(era.Children, 0, node, "Paste Reference");
+        DropPending();
+        var before = SelectedLayer;
+        IgnoreLayerChangesThisTick();
+        era.Children.Insert(0, node);
         SelectedLayer = node;
-        PasteFloat(buf, newLayer: false, "Paste");
+        PasteFloat(buf, newLayer: false, "Paste Reference");
+        // one step: undoing the paste takes the new layer away too (per the user)
+        if (_move?.Cmd is { } pasted && Document.History.Last == pasted)
+        {
+            var layerCmd = new LayerCommand("", () => { era.Children.Remove(node); SelectedLayer = before; }, () => { era.Children.Insert(0, node); SelectedLayer = node; });
+            _move.Cmd = new CompositeCommand("Paste Reference", [layerCmd, pasted]);
+            Document.History.ReplaceLast(pasted, _move.Cmd);
+        }
         StatusMessage = $"Pasted a {image.Width} x {image.Height} image as a 50% Reference layer: drag to place it";
     }
 

@@ -98,6 +98,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Move) { _lastMoveX = x; _lastMoveY = y; MoveDrag(x, y); return; }
         if (_liveDragging) { LiveDrag(x, y); return; }
+        if (_dash != null) { _dash.LineTo(x, y); CanvasInvalidated?.Invoke(); return; }
         if (_stroke == null) return;
         _stroke.LineTo(x, y);
         CanvasInvalidated?.Invoke();
@@ -120,12 +121,69 @@ public partial class MainWindowViewModel : ICanvasToolHost
         }
         if (cmd != null) Document.History.Push(cmd);
         _stroke = null;
+        _dash = null;
         _session = null;
         AfterEdit(cmd is TileDiffCommand td ? $"{_strokeName} stroke ({td.TileCount} tile{(td.TileCount == 1 ? "" : "s")})" : cmd != null ? $"{_strokeName} stroke" : "Nothing changed");
     }
 
     private double _lastMoveX, _lastMoveY;
     private readonly List<IUndoCommand> _strokeExtra = new();
+    private DashBrush? _dash;
+
+    /// <summary>
+    /// The occupation (dashed) brush: along the stroke, Dash px of the paint colour, then Gap px left
+    /// see-through (or painted with the other colour), again and again. Real pixels on the layer, so
+    /// the bucket can recolour them later.
+    /// </summary>
+    private sealed class DashBrush
+    {
+        private readonly TileBuffer _buf;
+        private readonly TileEditSession _session;
+        private readonly StrokeSettings _paint;
+        private readonly StrokeSettings? _gapPaint;
+        private readonly float _dashLen, _gapLen;
+        private float _pos;
+        private bool _inDash = true;
+        private Stroke? _cur;
+        private SKPoint _last;
+        public Stroke First { get; }
+
+        public DashBrush(TileBuffer buf, TileEditSession session, StrokeSettings paint, StrokeSettings? gapPaint, int dash, int gap, double x, double y)
+        {
+            _buf = buf; _session = session; _paint = paint; _gapPaint = gapPaint;
+            // round ends reach half the size past each dash: with see-through gaps, shorten the
+            // dashes and widen the gaps by the size so they look as long as asked
+            var w = paint.Size;
+            _dashLen = gapPaint == null && gap > 0 ? Math.Max(0.5f, dash - w) : dash;
+            _gapLen = gapPaint == null && gap > 0 ? gap + w : gap;
+            _last = new SKPoint((float)x, (float)y);
+            First = _cur = new Stroke(buf, paint, session, x, y);
+        }
+
+        public void LineTo(double x, double y)
+        {
+            var p = new SKPoint((float)x, (float)y);
+            var len = SKPoint.Distance(_last, p);
+            var t = 0f;
+            while (t < len)
+            {
+                var phase = _inDash ? _dashLen : _gapLen;
+                var step = Math.Min(phase - _pos, len - t);
+                t += step;
+                _pos += step;
+                var q = new SKPoint(_last.X + (p.X - _last.X) * t / len, _last.Y + (p.Y - _last.Y) * t / len);
+                _cur?.LineTo(q.X, q.Y);
+                if (_pos >= phase - 1e-4f)
+                {
+                    _pos = 0;
+                    if (_gapLen > 0) _inDash = !_inDash;
+                    var s = _inDash ? _paint : _gapPaint;
+                    _cur = s == null ? null : new Stroke(_buf, s, _session, q.X, q.Y);
+                }
+            }
+            _last = p;
+        }
+    }
 
     private void BeginStroke(double x, double y, Color color, bool erase, int size, string name)
     {
@@ -133,16 +191,20 @@ public partial class MainWindowViewModel : ICanvasToolHost
         _strokeName = name;
         var buffer = Document.Layer;
         _strokeExtra.Clear();
-        if (!erase && PatternIndex == 1 && SelectedTool.Kind == ToolKind.Brush && StripeTarget() is { } t)
-        {
-            // Pattern: Stripes: the flat colour goes into the striped layer (per spec 6.3)
-            if (t.Created != null) _strokeExtra.Add(t.Created);
-            if (RestyleStripes(t.Target) is { } r) _strokeExtra.Add(r);
-            buffer = t.Target.Pixels!;
-            _strokeName = "Stripes Brush";
-        }
         _session = new TileEditSession(buffer);
         var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase, Clip);
+        _dash = null;
+        if (!erase && PatternIndex == 1 && SelectedTool.Kind == ToolKind.Brush)
+        {
+            // Occupation (dashed) brush, per the user: paint, stop (see-through or the other colour), paint again
+            var other = color == SecondaryColor ? PrimaryColor : SecondaryColor;
+            _dash = new DashBrush(buffer, _session, settings, BrushGapIndex == 1 ? settings with { Color = ToSk(other) } : null,
+                Math.Max(1, BrushDash), Math.Max(0, BrushGap), x, y);
+            _stroke = _dash.First;
+            _strokeName = "Occupation Brush";
+            CanvasInvalidated?.Invoke();
+            return;
+        }
         _stroke = new Stroke(buffer, settings, _session, x, y);
         CanvasInvalidated?.Invoke();
     }

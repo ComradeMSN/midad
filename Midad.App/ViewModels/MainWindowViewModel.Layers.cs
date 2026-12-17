@@ -37,13 +37,43 @@ public partial class MainWindowViewModel
         ["Normal", "Multiply", "Color Burn", "Color Dodge", "Reflect", "Glow", "Overlay", "Difference", "Negation", "Lighten", "Darken", "Screen", "Xor",
          "Hard Light", "Soft Light", "Color", "Luminosity", "Hue", "Saturation"];
 
+    // the layer last worked on in each view (per the user: switching tabs brings it back)
+    private LayerNode? _lastEraLayer, _lastGlobalLayer;
+
+    private static bool InTree(IEnumerable<LayerNode> list, LayerNode n) => list.Any(x => x == n || InTree(x.Children, n));
+
     partial void OnIsErasViewChanged(bool value)
     {
         // Re-assert a selection so the Mode / Opacity controls never go blank.
         if (SelectedLayer != null && CurrentLayers.Contains(Root(SelectedLayer))) return;
+        var remembered = value ? _lastEraLayer : _lastGlobalLayer;
+        if (remembered != null && InTree(CurrentLayers, remembered)) { SelectedLayer = remembered; return; }
         SelectedLayer = value
             ? (ActiveEra?.Children.FirstOrDefault() ?? EraLayers.FirstOrDefault())
             : GlobalLayers.FirstOrDefault();
+    }
+
+    private LayerNode? _lastCycled;
+
+    /// <summary>
+    /// Ctrl+click on the eye of a layer in a one-at-a-time group (per the user): shows only that one;
+    /// Ctrl+click again shows the next member that can be seen (members in a hidden folder are skipped),
+    /// looping back to the first.
+    /// </summary>
+    public void CycleGroup(LayerNode n)
+    {
+        if (n.Group == 0) { StatusMessage = "Ctrl+click on an eye steps through a one-at-a-time group; this layer is not in one"; return; }
+        var members = Document.AllNodes().Where(x => x.Group == n.Group).ToList();
+        var target = n;
+        var shown = members.Where(m => m.IsVisible).ToList();
+        if (_lastCycled == n && shown.Count == 1)
+        {
+            var i = members.IndexOf(shown[0]);
+            target = Enumerable.Range(1, members.Count).Select(k => members[(i + k) % members.Count]).FirstOrDefault(m => !m.HiddenByParent) ?? shown[0];
+        }
+        _lastCycled = n;
+        foreach (var m in members) m.IsVisible = m == target;
+        StatusMessage = $"Group {n.Group}: showing {target.Name} (Ctrl+click again for the next one)";
     }
 
     private static LayerNode Root(LayerNode n) { while (n.Parent != null) n = n.Parent; return n; }
@@ -51,8 +81,10 @@ public partial class MainWindowViewModel
 
     partial void OnSelectedLayerChanged(LayerNode? value)
     {
+        if (value != null) { if (EraLayers.Contains(Root(value))) _lastEraLayer = value; else if (GlobalLayers.Contains(Root(value))) _lastGlobalLayer = value; }
         SyncGlowPanel();
         LoadStripeOptions(value);
+        UpdateLinkHighlights();
         if (value == null) return;
         if (value.Pixels is { } px && px != Document.Layer)
         {
@@ -210,10 +242,34 @@ public partial class MainWindowViewModel
         foreach (var c in copy.Children) c.Name = era.Children[copy.Children.IndexOf(c)].Name;
         copy.IsActiveEra = false;
         AddNode(EraLayers, EraLayers.IndexOf(era), copy, "Clone Era");
+        CloneOccupations(era, copy);
         SetActiveEra(copy);
         SelectedLayer = copy.Children.FirstOrDefault(c => c.Pixels != null) ?? copy;
         copy.IsEditing = true;
         StatusMessage = $"Cloned {era.Name}: type the new era's name, then Enter";
+    }
+
+    /// <summary>The cloned era gets its own copies of the occupation layers of the era it came from (same undo step).</summary>
+    private void CloneOccupations(LayerNode era, LayerNode copy)
+    {
+        static IEnumerable<LayerNode> Walk(LayerNode n) => n.Children.SelectMany(c => Walk(c).Prepend(c));
+        var pairs = Walk(era).Zip(Walk(copy)).ToDictionary(p => p.First.Id, p => p.Second);
+        var added = new List<(LayerNode Node, int Index)>();
+        for (var i = GlobalLayers.Count - 1; i >= 0; i--)
+        {
+            var occ = GlobalLayers[i];
+            if (occ.Role != LayerRole.Occupation || occ.LinkId is not { } id || !pairs.TryGetValue(id, out var map)) continue;
+            var c = occ.Clone(null);
+            c.LinkId = map.Id;
+            c.Name = occ.Name.StartsWith(era.Name) ? copy.Name + occ.Name[era.Name.Length..] : occ.Name + " copy";
+            added.Add((c, i));
+        }
+        if (added.Count == 0) return;
+        void Do() { foreach (var (n, i) in added) GlobalLayers.Insert(Math.Min(i, GlobalLayers.Count), n); }
+        void Undo() { foreach (var (n, _) in added) GlobalLayers.Remove(n); }
+        Do();
+        if (Document.History.Last is { } last)
+            Document.History.ReplaceLast(last, new CompositeCommand(last.Name, [last, new LayerCommand("", Undo, Do)]));
     }
 
     /// <summary>"1914" gives "1915" (or the next year not used yet); other names get " copy".</summary>
@@ -393,7 +449,7 @@ public partial class MainWindowViewModel
     // ---------------- Layer type, folders, list filter ----------------
 
     /// <summary>Types that belong to the whole map, not to one year: they go to the Global Stack (per the user).</summary>
-    public static bool IsGlobalType(LayerRole r) => r is LayerRole.Topography or LayerRole.Base or LayerRole.Glow;
+    public static bool IsGlobalType(LayerRole r) => r is LayerRole.Topography or LayerRole.Base or LayerRole.Glow or LayerRole.Occupation;
 
     /// <summary>
     /// Layer Type (right-click, or double-click the type icon). Topography also sets Multiply,
@@ -424,8 +480,14 @@ public partial class MainWindowViewModel
             var fromIndex = from.IndexOf(n);
             var fromParent = n.Parent;
             var toIndex = role == LayerRole.Base ? GlobalLayers.Count : 0;
-            void Go() { from.Remove(n); n.Parent = null; Insert(GlobalLayers, toIndex, n); }
-            void Back() { GlobalLayers.Remove(n); n.Parent = fromParent; Insert(from, fromIndex, n); }
+            // an occupation layer keeps belonging to the map layer it sat on (per the user)
+            var oldLink = n.LinkId;
+            var newLink = role == LayerRole.Occupation
+                ? (from.Skip(fromIndex + 1).FirstOrDefault(c => c.Pixels != null && c.Role == LayerRole.EraMap)
+                   ?? from.LastOrDefault(c => c.Pixels != null && c.Role == LayerRole.EraMap))?.Id
+                : oldLink;
+            void Go() { from.Remove(n); n.Parent = null; n.LinkId = newLink; Insert(GlobalLayers, toIndex, n); }
+            void Back() { GlobalLayers.Remove(n); n.Parent = fromParent; n.LinkId = oldLink; Insert(from, fromIndex, n); }
             Go();
             parts.Add(new LayerCommand("", Back, Go));
             moved = true;

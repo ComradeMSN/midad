@@ -22,7 +22,21 @@ public partial class MainWindowViewModel
     private readonly Dictionary<TileBuffer, Action<int, int>> _glowHooks = new();
     private CanvasDocument? _glowDoc;
 
-    private static bool IsGlowSource(LayerRole r) => r is LayerRole.Base or LayerRole.EraMap or LayerRole.Occupation;
+    /// <summary>
+    /// The layers a glow comes from (per the user: map layers only, never flags; the user may pick one):
+    /// the shown map layers named like settings.Source, or else each shown era's main (bottom) map layer.
+    /// </summary>
+    private RenderLayer[] GlowSourcesFor(GlowSettings s)
+    {
+        var mains = EraLayers.Select(e => e.Children.LastOrDefault(c => c.Pixels != null && c.Role == LayerRole.EraMap)).Where(n => n != null).ToHashSet();
+        return Document.DrawOrder()
+            .Where(l => l.Visible && l.Opacity > 0 && l.Node.Role == LayerRole.EraMap
+                        && (s.Source == null ? mains.Contains(l.Node) : l.Node.Name == s.Source))
+            .Select(l => new RenderLayer(l.Node.Pixels!, 255, SkiaSharp.SKBlendMode.SrcOver))
+            .ToArray();
+    }
+
+    private (TileBuffer, string)[] _glowSourceKey = [];
 
     /// <summary>Called when a map is opened / created.</summary>
     private void HookGlow()
@@ -31,6 +45,7 @@ public partial class MainWindowViewModel
         foreach (var (b, h) in _glowHooks) b.TileChanged -= h;
         _glowHooks.Clear();
         _glowSources = [];
+        _glowSourceKey = [];
         _glowTargets = [];
         _glowDoc = Document;
         Document.StackChanged += OnGlowStackChanged;
@@ -41,12 +56,12 @@ public partial class MainWindowViewModel
 
     private void OnGlowStackChanged()
     {
-        var sources = Document.DrawOrder()
-            .Where(l => l.Visible && l.Opacity > 0 && IsGlowSource(l.Node.Role))
-            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode), l.Node.Stripes))
-            .ToArray();
-        var targets = GlowLayers().Select(n => (n.Pixels!, n.IsVisible && !n.HiddenByParent)).ToArray();
-        if (sources.SequenceEqual(_glowSources) && targets.SequenceEqual(_glowTargets)) return;
+        var glowNodes = GlowLayers();
+        var key = glowNodes.SelectMany(n => GlowSourcesFor(n.Glow ??= new GlowSettings()).Select(r => (r.Buffer, n.Id))).ToArray();
+        var sources = key.Select(k => new RenderLayer(k.Item1, 255, SkiaSharp.SKBlendMode.SrcOver)).Distinct().ToArray();
+        var targets = glowNodes.Select(n => (n.Pixels!, n.IsVisible && !n.HiddenByParent)).ToArray();
+        if (key.SequenceEqual(_glowSourceKey) && targets.SequenceEqual(_glowTargets)) return;
+        _glowSourceKey = key;
         // follow the tiles of the new sources
         foreach (var (b, h) in _glowHooks) b.TileChanged -= h;
         _glowHooks.Clear();
@@ -82,7 +97,7 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>The tiles to redraw now, and the glow layers with their settings (snapshot).</summary>
-    private (List<(int, int)> Tiles, List<(TileBuffer Buffer, GlowSettings Settings)> Layers) TakeGlowWork()
+    private (List<(int, int)> Tiles, List<(TileBuffer Buffer, GlowSettings Settings, RenderLayer[] Sources)> Layers) TakeGlowWork()
     {
         List<(int, int)> tiles;
         lock (_glowDirty)
@@ -97,7 +112,8 @@ public partial class MainWindowViewModel
             _glowDirty.Clear();
             _glowAll = false;
         }
-        var layers = GlowLayers().Where(n => n.IsVisible && !n.HiddenByParent).Select(n => (n.Pixels!, (n.Glow ??= new GlowSettings()).Clone())).ToList();
+        var layers = GlowLayers().Where(n => n.IsVisible && !n.HiddenByParent)
+            .Select(n => { var g = (n.Glow ??= new GlowSettings()).Clone(); return (n.Pixels!, g, GlowSourcesFor(g)); }).ToList();
         return (tiles, layers);
     }
 
@@ -108,9 +124,8 @@ public partial class MainWindowViewModel
         var (tiles, layers) = TakeGlowWork();
         if (tiles.Count == 0 || layers.Count == 0) return;
         _glowRunning = true;
-        var sources = _glowSources;
         var doc = Document;
-        Task.Run(() => ComputeGlow(tiles, layers, sources)).ContinueWith(t =>
+        Task.Run(() => ComputeGlow(tiles, layers)).ContinueWith(t =>
         {
             Dispatcher.UIThread.Post(() =>
             {
@@ -123,12 +138,12 @@ public partial class MainWindowViewModel
         });
     }
 
-    private static List<(TileBuffer, int, int, byte[]?)> ComputeGlow(List<(int, int)> tiles, List<(TileBuffer Buffer, GlowSettings Settings)> layers, RenderLayer[] sources)
+    private static List<(TileBuffer, int, int, byte[]?)> ComputeGlow(List<(int, int)> tiles, List<(TileBuffer Buffer, GlowSettings Settings, RenderLayer[] Sources)> layers)
     {
         var results = new System.Collections.Concurrent.ConcurrentBag<(TileBuffer, int, int, byte[]?)>();
         Parallel.ForEach(tiles, t =>
         {
-            foreach (var (buffer, settings) in layers)
+            foreach (var (buffer, settings, sources) in layers)
                 results.Add((buffer, t.Item1, t.Item2, GlowFx.RenderTile(sources, settings, t.Item1, t.Item2)));
         });
         return results.ToList();
@@ -149,7 +164,7 @@ public partial class MainWindowViewModel
         OnGlowStackChanged();
         _glowAll = true;
         var (tiles, layers) = TakeGlowWork();
-        if (layers.Count > 0) ApplyGlow(ComputeGlow(tiles, layers, _glowSources));
+        if (layers.Count > 0) ApplyGlow(ComputeGlow(tiles, layers));
     }
 
     // ---------------- The settings panel (shown when a Glow layer is selected) ----------------
@@ -163,19 +178,36 @@ public partial class MainWindowViewModel
         GlowColors.Clear();
         if (SelGlow is { } g)
             foreach (var hex in g.Colors)
-                if (Color.TryParse(hex, out var c)) GlowColors.Add(new SwatchItem("Glow comes from this colour (right-click to remove)", c));
+                if (Color.TryParse(hex, out var c)) GlowColors.Add(new SwatchItem("Lines of this colour glow in this colour (right-click to remove)", c));
         OnPropertyChanged(nameof(GlowRadius));
         OnPropertyChanged(nameof(GlowTolerance));
         OnPropertyChanged(nameof(GlowStrength));
         OnPropertyChanged(nameof(GlowLandOnly));
-        OnPropertyChanged(nameof(GlowColorBrush));
+        OnPropertyChanged(nameof(GlowSourceChoices));
+        OnPropertyChanged(nameof(GlowSourceChoice));
+    }
+
+    private const string MainMapChoice = "Main map layer of each era";
+
+    /// <summary>Map layers a glow can come from: the main one of each era, or one picked by name.</summary>
+    public List<string> GlowSourceChoices =>
+        [MainMapChoice, .. Document.AllNodes().Where(n => n.Pixels != null && n.Role == LayerRole.EraMap).Select(n => n.Name).Distinct()];
+
+    public string GlowSourceChoice
+    {
+        get => SelGlow?.Source ?? MainMapChoice;
+        set
+        {
+            var src = value == MainMapChoice || string.IsNullOrEmpty(value) ? null : value;
+            ChangeGlow(g => g.Source = src, g => g.Source != src);
+            OnGlowStackChanged();
+        }
     }
 
     public int GlowRadius { get => SelGlow?.Radius ?? 5; set => ChangeGlow(g => g.Radius = Math.Clamp(value, 1, 60), g => g.Radius != value); }
     public int GlowTolerance { get => SelGlow?.Tolerance ?? 10; set => ChangeGlow(g => g.Tolerance = Math.Clamp(value, 0, 100), g => g.Tolerance != value); }
     public int GlowStrength { get => SelGlow?.Strength ?? 100; set => ChangeGlow(g => g.Strength = Math.Clamp(value, 10, 400), g => g.Strength != value); }
     public bool GlowLandOnly { get => SelGlow?.LandOnly ?? false; set => ChangeGlow(g => g.LandOnly = value, g => g.LandOnly != value); }
-    public IBrush GlowColorBrush => new SolidColorBrush(SelGlow is { } g && Color.TryParse(g.Color, out var c) ? c : Colors.Black);
 
     /// <summary>One settings change: one undo step (quick changes in a row merge into one), then the glow is redrawn.</summary>
     private void ChangeGlow(Action<GlowSettings> change, Func<GlowSettings, bool>? differs = null)
@@ -195,18 +227,12 @@ public partial class MainWindowViewModel
 
     private void GlowSettingsChanged()
     {
+        OnGlowStackChanged();
         _glowAll = true;
         ScheduleGlow();
         SyncGlowPanel();
     }
 
-    [RelayCommand]
-    private void GlowColorFromPrimary()
-    {
-        var c = PrimaryColor;
-        ChangeGlow(g => g.Color = $"#{c.R:X2}{c.G:X2}{c.B:X2}");
-        StatusMessage = $"Glow colour: #{c.R:X2}{c.G:X2}{c.B:X2} (your primary colour)";
-    }
 
     private bool _pickForGlow;
 

@@ -13,8 +13,10 @@ public sealed class GlowSettings
     public int Radius { get; set; } = 5;
     /// <summary>How dense the glow is, 100..400 %.</summary>
     public int Strength { get; set; } = 100;
-    /// <summary>Colour of the glow itself.</summary>
+    /// <summary>Old single glow colour (files from before each colour glowed in its own colour).</summary>
     public string Color { get; set; } = "#000000";
+    /// <summary>The map layer the glow comes from, by name (the same name in every era); null = each era's main map layer.</summary>
+    public string? Source { get; set; }
     /// <summary>Only on land: no glow over pixels of the sea colour.</summary>
     public bool LandOnly { get; set; }
     /// <summary>The sea colour Land Only leaves out.</summary>
@@ -22,7 +24,7 @@ public sealed class GlowSettings
 
     public GlowSettings Clone() => new()
     {
-        Colors = [.. Colors], Tolerance = Tolerance, Radius = Radius, Strength = Strength, Color = Color, LandOnly = LandOnly, Sea = Sea,
+        Colors = [.. Colors], Tolerance = Tolerance, Radius = Radius, Strength = Strength, Color = Color, LandOnly = LandOnly, Sea = Sea, Source = Source,
     };
 
     /// <summary>Pixels the glow reaches beyond its source (blur kernel size).</summary>
@@ -67,8 +69,8 @@ public static class GlowFx
         // 2. the border pixels, as the glow colour
         var targets = s.Colors.Select(ParseRgb).ToArray();
         var tol = (int)Math.Round(s.Tolerance * 255 / 100.0);
-        var glow = SKColor.TryParse(s.Color, out var gc) ? gc : SKColors.Black;
-        var mask = new byte[size * size];
+        // each border colour glows in its own colour (per the user: red borders red, black borders black)
+        var mask = new byte[size * size]; // 0 = no line, else 1 + index of the colour
         var span = src.GetPixelSpan();
         var found = false;
         for (var i = 0; i < size * size; i++)
@@ -76,13 +78,16 @@ public static class GlowFx
             var al = span[i * 4 + 3];
             if (al < 128) continue;
             int b = span[i * 4] * 255 / al, g = span[i * 4 + 1] * 255 / al, r = span[i * 4 + 2] * 255 / al;
-            foreach (var t in targets)
+            for (var ti = 0; ti < targets.Length; ti++)
+            {
+                var t = targets[ti];
                 if (Math.Abs(r - (int)(t >> 16 & 255)) <= tol && Math.Abs(g - (int)(t >> 8 & 255)) <= tol && Math.Abs(b - (int)(t & 255)) <= tol)
                 {
-                    mask[i] = 255;
+                    mask[i] = (byte)(1 + ti);
                     found = true;
                     break;
                 }
+            }
         }
         if (!found) return null;
 
@@ -91,7 +96,8 @@ public static class GlowFx
         for (var i = 0; i < size * size; i++)
         {
             if (mask[i] == 0) continue;
-            lp[i * 4] = glow.Blue; lp[i * 4 + 1] = glow.Green; lp[i * 4 + 2] = glow.Red; lp[i * 4 + 3] = 255;
+            var t = targets[mask[i] - 1];
+            lp[i * 4] = (byte)(t & 255); lp[i * 4 + 1] = (byte)(t >> 8 & 255); lp[i * 4 + 2] = (byte)(t >> 16 & 255); lp[i * 4 + 3] = 255;
         }
         lines.NotifyPixelsChanged();
 

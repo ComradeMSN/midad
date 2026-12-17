@@ -32,6 +32,13 @@ public partial class LayerNode : ObservableObject
 
     public LayerNode? Parent { get; set; }
 
+    /// <summary>Stable id (saved), so an occupation layer can follow its map layer.</summary>
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    /// <summary>Occupation layers: the Id of the map layer they belong to (shown only when it is).</summary>
+    public string? LinkId { get; set; }
+    /// <summary>Marks the layer linked to the selected one in the panel.</summary>
+    [ObservableProperty] private bool _isLinkHighlight;
+
     /// <summary>Occupation stripes drawn over this layer's flat colours (null = plain layer).</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsStriped))] private StripeStyle? _stripes;
     public bool IsStriped => Stripes != null;
@@ -136,6 +143,7 @@ public partial class LayerNode : ObservableObject
         LayerRole.Cities => ".geo",
         LayerRole.Glow => ".fx",
         LayerRole.Topography => ".topo",
+        LayerRole.Occupation => ".occ",
         _ => ""
     };
 
@@ -147,6 +155,7 @@ public partial class LayerNode : ObservableObject
         LayerRole.Reference => Icons.Reference,
         LayerRole.Cities => Icons.Pin,
         LayerRole.Glow => Icons.Glow,
+        LayerRole.Occupation => Icons.Occupation,
         LayerRole.Topography => Icons.Topo,
         LayerRole.Base => Icons.Globe,
         _ => Icons.Layer
@@ -162,6 +171,9 @@ public partial class LayerNode : ObservableObject
             BlendMode = BlendMode,
             Opacity = Opacity,
             Group = Group,
+            Stripes = Stripes,
+            Glow = Glow?.Clone(),
+            LinkId = LinkId,
         };
         foreach (var c in Children)
         {

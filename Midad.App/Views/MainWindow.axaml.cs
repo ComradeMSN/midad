@@ -374,12 +374,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void GlowTint_Pressed(object? sender, PointerPressedEventArgs e)
-    {
-        Vm?.GlowColorFromPrimaryCommand.Execute(null);
-        e.Handled = true;
-    }
-
     private void Hex_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) { Vm?.CommitHex(); e.Handled = true; }
@@ -430,6 +424,7 @@ public partial class MainWindow : Window
             case "clone": vm.CloneEraCommand.Execute(n); break;
             case "merge": vm.SelectedLayer = n; vm.MergeLayerDownCommand.Execute(null); break;
             case "pin": vm.SelectedLayer = n; vm.PinAlignCommand.Execute(null); break;
+            case "linked": vm.GoToLinked(n); break;
             case "convert": vm.ConvertRoleCommand.Execute(n); break;
             case "delete": vm.DeleteLayerCommand.Execute(n); break;
             case "group": vm.MakeGroup(SelectedNodes(n)); break;
@@ -500,7 +495,7 @@ public partial class MainWindow : Window
         (LayerRole.Base, "Base (under every era, goes to the Global Stack)"),
         (LayerRole.Glow, "Glow (goes to the Global Stack)"),
         (LayerRole.Reference, "Reference (50%)"),
-        (LayerRole.Occupation, "Occupation"),
+        (LayerRole.Occupation, "Occupation stripes (goes to the Global Stack)"),
         (LayerRole.Cities, "Cities"),
         (LayerRole.Flags, "Flags"),
         (LayerRole.Labels, "Labels"),
@@ -606,6 +601,15 @@ public partial class MainWindow : Window
                     return;
                 }
         if (!e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed) return;
+        // Ctrl+click on an eye: step through its one-at-a-time group (per the user).
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.GetCurrentPoint(LayerTree).Properties.IsLeftButtonPressed)
+            for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
+                if (v is ToggleButton { DataContext: LayerNode cycleNode } ct && ct.Classes.Contains("eye"))
+                {
+                    Vm?.CycleGroup(cycleNode);
+                    e.Handled = true;
+                    return;
+                }
         // Shift+click on an eye: show only this layer (again: everything back).
         for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
             if (v is ToggleButton { DataContext: LayerNode eyeNode } tb && tb.Classes.Contains("eye") && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
