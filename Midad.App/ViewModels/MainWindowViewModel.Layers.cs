@@ -67,6 +67,9 @@ public partial class MainWindowViewModel
     partial void OnDocumentChanged(CanvasDocument value)
     {
         HookGroups();
+        HookLayerUndo();
+        IgnoreLayerChangesThisTick();
+        foreach (var e in value.Eras) e.IsExpanded = false; // per the user: eras start folded
         OnPropertyChanged(nameof(EraLayers));
         OnPropertyChanged(nameof(GlobalLayers));
         OnPropertyChanged(nameof(CurrentLayers));
@@ -386,16 +389,16 @@ public partial class MainWindowViewModel
     private void OnNodeChanged(LayerNode n, string prop)
     {
         if (prop != nameof(LayerNode.IsVisible) || !n.IsVisible || n.Group == 0) return;
-        foreach (var other in Document.RasterLayers().Where(o => o != n && o.Group == n.Group && o.IsVisible).ToList())
+        foreach (var other in Document.AllNodes().Where(o => o != n && o.Group == n.Group && o.IsVisible).ToList())
             other.IsVisible = false;
     }
 
     /// <summary>Right-click on several selected layers: only one of them shows at a time (one undo step).</summary>
     public void MakeGroup(IReadOnlyList<LayerNode> nodes)
     {
-        var layers = nodes.Where(n => n.Pixels != null).Distinct().ToList();
-        if (layers.Count < 2) { StatusMessage = "Ctrl+click two or more layers first, then right-click one of them"; return; }
-        var used = Document.RasterLayers().Select(l => l.Group).ToHashSet();
+        var layers = nodes.Distinct().ToList();
+        if (layers.Count < 2) { StatusMessage = "Ctrl+click two or more layers or eras first, then right-click one of them"; return; }
+        var used = Document.AllNodes().Select(l => l.Group).ToHashSet();
         var g = 1;
         while (used.Contains(g)) g++;
         var before = layers.Select(l => (l, l.Group, l.IsVisible)).ToList();

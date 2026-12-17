@@ -221,8 +221,8 @@ public partial class MainWindowViewModel
         foreach (var p in pts.Skip(1)) stroke.LineTo(p.X, p.Y);
         if (LineStyleIndex == 2)
         {
-            // Pin (per the user): a filled dot at the end, always PinRatio times the line width.
-            var end = pts[^1];
+            // Pin (per the user): starts with a filled dot, always PinRatio times the line width.
+            var end = pts[0];
             _ = new Stroke(Document.Layer,
                 new StrokeSettings(PinDotSize, false, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), false, Clip),
                 session, end.X, end.Y);
@@ -254,8 +254,8 @@ public partial class MainWindowViewModel
     partial void OnLineSizeChanged(double value) => RefreshPendingLine(resample: false);
     partial void OnLineStyleIndexChanged(int value) => RefreshPendingLine(resample: false);
 
-    /// <summary>Pin dot diameter = 3 x line width (measured from the user's Poland example).</summary>
-    public const double PinRatio = 3;
+    /// <summary>Pin dot diameter = 25 / 9 of the line width (the user's example: 9 px line, 25 px dot).</summary>
+    public const double PinRatio = 25.0 / 9.0;
     private int PinDotSize => Math.Max(3, (int)Math.Round(Math.Max(1, (int)LineSize) * PinRatio));
 
     /// <summary>Forget the handles; the line stays on the layer.</summary>
@@ -281,7 +281,7 @@ public partial class MainWindowViewModel
             {
                 // Filled dot preview: rings one line-width apart.
                 var w = Math.Max(1, (int)LineSize);
-                for (var r = w / 2f; r < PinDotSize / 2f; r += w * 0.8f) path.AddCircle(pts[^1].X, pts[^1].Y, r);
+                for (var r = w / 2f; r < PinDotSize / 2f; r += w * 0.8f) path.AddCircle(pts[0].X, pts[0].Y, r);
             }
         }
         Overlay = new ToolOverlay

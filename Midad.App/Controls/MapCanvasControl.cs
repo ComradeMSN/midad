@@ -113,6 +113,19 @@ public class MapCanvasControl : Control
 
     public void ActualSize() => SetZoomAnchored(100, null);
 
+    /// <summary>Raised after every frame (the navigator follows the view).</summary>
+    public event Action? ViewChanged;
+
+    /// <summary>The part of the map the canvas shows, in map pixels.</summary>
+    public Rect VisibleDocRect => new(-_offset.X / Scale, -_offset.Y / Scale, Bounds.Width / Scale, Bounds.Height / Scale);
+
+    /// <summary>Scrolls so that map point (x, y) is in the middle of the canvas.</summary>
+    public void CenterOn(double x, double y)
+    {
+        _offset = new Point(Bounds.Width / 2 - x * Scale, Bounds.Height / 2 - y * Scale);
+        ClampOffset();
+    }
+
     /// <summary>Zoom so that the screen point <paramref name="anchor"/> stays over the same map pixel.</summary>
     private void SetZoomAnchored(double zoom, Point? anchor)
     {
@@ -316,6 +329,7 @@ public class MapCanvasControl : Control
     {
         var outline = _panning || _spaceHeld ? null : ToolHost?.Outline;
         if (ToolHost is { } h) h.ViewScale = Scale;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ViewChanged?.Invoke(), Avalonia.Threading.DispatcherPriority.Background);
         context.Custom(new MapDrawOp(new Rect(Bounds.Size), Document, _offset, Scale, _cursorDoc, outline,
             ToolHost?.SelectionOutline, ToolHost?.Selection, _tint, ToolHost?.Overlay, _antPhase, n => Volatile.Write(ref _antPointsDrawn, n)));
     }

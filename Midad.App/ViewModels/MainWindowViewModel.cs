@@ -45,23 +45,16 @@ public partial class MainWindowViewModel : ViewModelBase
         Tools[0].IsSelected = true;
         _document = CanvasDocument.CreateDemo(16000, 8000);
 
-        Swatches = new ObservableCollection<SwatchItem>
-        {
-            new("Pure Black", Color.Parse("#000000")),
-            new("Frontline Red", Color.Parse("#FF0000")),
-            new("Base Land", Color.Parse("#ABA194")),
-            new("Ocean Slate", Color.Parse("#34587C")),
-            new("White", Color.Parse("#FFFFFF")),
-            new("Forest Green", Color.Parse("#4A6B4E")),
-            new("Imperial Gold", Color.Parse("#D4AF37")),
-        };
+        Swatches = new ObservableCollection<SwatchItem>(DefaultSwatches());
 
+        foreach (var e in _document.Eras) e.IsExpanded = false;
         _selectedLayer = EraLayers[0].Children[0];
         SetActiveEra(EraLayers[0]);
         SyncEditorFromColor();
         StartThumbnails();
         WatchHistory();
         HookGroups();
+        HookLayerUndo();
     }
 
     // ---------------- Tools ----------------
@@ -181,6 +174,39 @@ public partial class MainWindowViewModel : ViewModelBase
     // ---------------- Colors ----------------
 
     public ObservableCollection<SwatchItem> Swatches { get; }
+
+    private static IEnumerable<SwatchItem> DefaultSwatches() =>
+    [
+        new("Pure Black", Color.Parse("#000000"), 1),
+        new("Frontline Red", Color.Parse("#FF0000"), 2),
+        new("Base Land", Color.Parse("#ABA194"), 3),
+        new("Ocean Slate", Color.Parse("#34587C"), 4),
+        new("White", Color.Parse("#FFFFFF"), 5),
+        new("Forest Green", Color.Parse("#4A6B4E"), 6),
+        new("Imperial Gold", Color.Parse("#D4AF37"), 7),
+    ];
+
+    /// <summary>
+    /// Keys 1 to 9 (per the user): swap the primary (left-click) colour with that palette slot;
+    /// pressing the same key again swaps them back.
+    /// </summary>
+    public void SwapWithSwatch(int index)
+    {
+        if (index < 0 || index >= Swatches.Count) return;
+        var s = Swatches[index];
+        var old = PrimaryColor;
+        Swatches[index] = new SwatchItem(s.Name == "Swapped" || s.Color != old ? "Swapped" : s.Name, old, index + 1);
+        PrimaryColor = s.Color;
+        StatusMessage = $"Key {index + 1}: paint colour #{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}, slot {index + 1} holds the old one. Press {index + 1} again to swap back";
+    }
+
+    [RelayCommand]
+    private void ResetSwatches()
+    {
+        Swatches.Clear();
+        foreach (var s in DefaultSwatches()) Swatches.Add(s);
+        StatusMessage = "Palette reset to the default colours";
+    }
     public ObservableCollection<SwatchItem> NationSwatches { get; } = new();
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PrimaryBrush))] private Color _primaryColor = Color.Parse("#000000");

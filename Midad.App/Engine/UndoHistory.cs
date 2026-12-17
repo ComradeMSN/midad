@@ -90,8 +90,15 @@ public sealed class UndoHistory
     /// <summary>Raised after any push, undo or redo (for the History panel).</summary>
     public event Action? Changed;
 
+    /// <summary>True while an undo / redo runs (changes it makes are not new steps).</summary>
+    public bool IsApplying { get; private set; }
+
+    /// <summary>Raised before a step is pushed (lets pending layer-property changes fold into it).</summary>
+    public event Action<IUndoCommand>? Pushing;
+
     public void Push(IUndoCommand cmd)
     {
+        Pushing?.Invoke(cmd);
         _undo.AddLast(cmd);
         if (_undo.Count > MaxSteps) _undo.RemoveFirst();
         _redo.Clear();
@@ -102,7 +109,8 @@ public sealed class UndoHistory
     {
         if (_undo.Last is not { } node) return null;
         _undo.RemoveLast();
-        node.Value.Undo();
+        IsApplying = true;
+        try { node.Value.Undo(); } finally { IsApplying = false; }
         _redo.Push(node.Value);
         Changed?.Invoke();
         return node.Value;
@@ -111,7 +119,8 @@ public sealed class UndoHistory
     public IUndoCommand? Redo()
     {
         if (!_redo.TryPop(out var cmd)) return null;
-        cmd.Redo();
+        IsApplying = true;
+        try { cmd.Redo(); } finally { IsApplying = false; }
         _undo.AddLast(cmd);
         Changed?.Invoke();
         return cmd;

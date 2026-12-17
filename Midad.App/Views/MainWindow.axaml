@@ -258,7 +258,7 @@
               <Border Height="22" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
               <StackPanel Orientation="Horizontal">
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Solid line." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}"><Path Classes="icon" Data="{x:Static m:Icons.LineSolid}" /></RadioButton>
-                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Pin: a line that ends in a round dot (3 times the line width), to point from a flag or label to a place. The dot goes at the end you drag to."
+                <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Pin: a line that ends in a round dot (3 times the line width), to point from a flag or label to a place. The dot goes where you start dragging; 9 px line = 25 px dot."
                              IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}"><Grid Width="16" Height="16"><Path Classes="icon" Data="{x:Static m:Icons.LinePin}" /><Path Classes="iconfill" Data="{x:Static m:Icons.LinePinDot}" /></Grid></RadioButton>
                 <RadioButton Classes="seg" GroupName="linestyle" Padding="5,0" ToolTip.Tip="Multi-colour dashed line (not built yet; drawn solid for now)." IsChecked="{Binding LineStyleIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}"><Path Classes="icon" Data="{x:Static m:Icons.LineDashed}" /></RadioButton>
               </StackPanel>
@@ -390,6 +390,9 @@
                   </Button>
                   <TextBlock FontSize="11" Foreground="{StaticResource DimTextBrush}" Text="Editing primary" IsVisible="{Binding EditingPrimary}" />
                   <TextBlock FontSize="11" Foreground="{StaticResource DimTextBrush}" Text="Editing secondary" IsVisible="{Binding EditingSecondary}" />
+                  <Button Classes="flat" Width="NaN" HorizontalAlignment="Left" Padding="4,1" Margin="0,4,0,0" ToolTip.Tip="Reset palette: put the swatches back to their default colours (undoes swaps made with keys 1 to 9)" Command="{Binding ResetSwatchesCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="4"><Path Classes="icon" Data="{x:Static m:Icons.Undo}" /><TextBlock Text="Reset palette" FontSize="11" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
                 </StackPanel>
               </Grid>
 
@@ -400,7 +403,11 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Width="24" Height="24" Margin="0,0,4,4" Background="{Binding Brush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1"
-                            Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="Swatch_Pressed" />
+                            Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="Swatch_Pressed">
+                      <Border Background="#B0000000" CornerRadius="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="2,0" IsHitTestVisible="False">
+                        <TextBlock Text="{Binding Key}" FontSize="9" Foreground="#E0E0E0" />
+                      </Border>
+                    </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -431,6 +438,12 @@
                 <TextBlock Grid.Row="8" Grid.ColumnSpan="2" Classes="lbl" Text="Hex" HorizontalAlignment="Left" />
                 <TextBox Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2" Classes="num" Margin="30,4,0,0" Text="{Binding HexText}" KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" />
               </Grid>
+            </StackPanel>
+          </Border>
+          <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0" Padding="6,4,6,8">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Navigator" Classes="lbl" HorizontalAlignment="Left" />
+              <c:NavigatorControl Name="Navigator" ToolTip.Tip="The whole map. The blue box is what you see: click or drag to move there, wheel to zoom." />
             </StackPanel>
           </Border>
         </StackPanel>

@@ -69,6 +69,7 @@ public sealed class CanvasDocument : IDisposable
         if (_hooked.Add(n))
         {
             n.PropertyChanged += OnNodeChanged;
+            n.PropertyChanging += (s, e) => { if (e.PropertyName != null) NodeChanging?.Invoke((LayerNode)s!, e.PropertyName); };
             Hook(n.Children);
         }
         if (n.Pixels is { } b && _attached.Add(b)) b.TileChanged += OnTileChanged;
@@ -84,6 +85,8 @@ public sealed class CanvasDocument : IDisposable
 
     /// <summary>Raised when any layer's property changes (for one-at-a-time groups).</summary>
     public event Action<LayerNode, string>? NodeChanged;
+    /// <summary>Raised just before a layer's property changes (the old value can still be read).</summary>
+    public event Action<LayerNode, string>? NodeChanging;
 
     private void OnNodeChanged(object? sender, PropertyChangedEventArgs e)
     {

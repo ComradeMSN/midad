@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Navigator.Canvas = MapCanvas;
         // Tunnel so tool shortcuts work even when a child control has focus.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
@@ -126,6 +127,8 @@ public partial class MainWindow : Window
             case Key.T: vm.SelectToolByKey("T"); break;
             case Key.G: vm.SelectToolByKey("G"); break;
             case Key.X: vm.SwapColorsCommand.Execute(null); break;
+            case >= Key.D1 and <= Key.D9: vm.SwapWithSwatch(e.Key - Key.D1); break;
+            case >= Key.NumPad1 and <= Key.NumPad9: vm.SwapWithSwatch(e.Key - Key.NumPad1); break;
             case Key.OemOpenBrackets: vm.AdjustMainSetting(-1); break;
             case Key.OemCloseBrackets: vm.AdjustMainSetting(1); break;
             default: return;
