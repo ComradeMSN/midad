@@ -61,6 +61,7 @@ public partial class MainWindowViewModel
             _importedName = ext == ".midad" ? null : Path.GetFileNameWithoutExtension(path);
             OnPropertyChanged(nameof(DocTitle));
             OnPropertyChanged(nameof(SuggestedName));
+            MarkSaved();
             StatusMessage = $"Opened {name}: {doc.Width} x {doc.Height}{extra} in {sw.Elapsed.TotalSeconds:0.0} s";
         }
         catch (Exception ex)
@@ -82,6 +83,7 @@ public partial class MainWindowViewModel
             var sw = System.Diagnostics.Stopwatch.StartNew();
             await Task.Run(() => DocumentIO.SaveMidad(doc, path, ProgressFor($"Saving {name}")));
             FilePath = path;
+            MarkSaved();
             StatusMessage = $"Saved {name} ({new FileInfo(path).Length / (1024.0 * 1024):0.0} MB) in {sw.Elapsed.TotalSeconds:0.0} s";
         }
         catch (Exception ex)

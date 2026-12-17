@@ -68,6 +68,7 @@ public partial class MainWindowViewModel
     {
         HookGroups();
         HookLayerUndo();
+        WatchDirty();
         IgnoreLayerChangesThisTick();
         foreach (var e in value.Eras) e.IsExpanded = false; // per the user: eras start folded
         ApplyMapSettings(value);

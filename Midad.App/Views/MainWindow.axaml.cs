@@ -24,7 +24,7 @@ public partial class MainWindow : Window
         LayerTree.AddHandler(PointerMovedEvent, LayerTree_PointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerReleasedEvent, LayerTree_PointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(PointerCaptureLostEvent, (_, _) => EndLayerDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
-        Loaded += (_, _) => ReassertSelection();
+        Loaded += (_, _) => { ReassertSelection(); _ = OfferRecovery(); };
         MapCanvas.CursorMoved += p => Vm?.UpdateCursor(p?.X, p?.Y);
         MapCanvas.AltUsedWithMouse += () => _altUsedWithMouse = true;
         DataContextChanged += (_, _) =>
@@ -149,6 +149,7 @@ public partial class MainWindow : Window
     private async Task OpenFile()
     {
         if (Vm is not { IsBusy: false } vm) return;
+        if (!await ConfirmDiscard("opening another map")) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open a map",
@@ -200,6 +201,79 @@ public partial class MainWindow : Window
     }
 
     private void Exit_Click(object? sender, RoutedEventArgs e) => Close();
+
+    // ----- Unsaved changes and recovery -----
+
+    private bool _closeConfirmed;
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closeConfirmed || Vm is not { } vm) { MainWindowViewModel.DeleteRecovery(); return; }
+        if (vm.IsBusy) { e.Cancel = true; vm.StatusMessage = "Please wait until the current job finishes"; return; }
+        if (!vm.IsDirty) { MainWindowViewModel.DeleteRecovery(); return; }
+        e.Cancel = true;
+        _ = CloseAfterAsking();
+    }
+
+    private async Task CloseAfterAsking()
+    {
+        if (!await ConfirmDiscard("closing Midad")) return;
+        _closeConfirmed = true;
+        Close();
+    }
+
+    /// <summary>Save / Don't Save / Cancel, like Paint.NET. True = go ahead.</summary>
+    private async Task<bool> ConfirmDiscard(string doing)
+    {
+        if (Vm is not { IsDirty: true } vm) return true;
+        var answer = await Ask("Unsaved changes", $"{vm.DocTitle} has changes that are not saved. Save them before {doing}?",
+            "Save", "Don't Save", "Cancel");
+        if (answer == "Save")
+        {
+            await SaveFile();
+            return !vm.IsDirty;
+        }
+        return answer == "Don't Save";
+    }
+
+    /// <summary>A small dark dialog with buttons; returns the clicked button's text (null if closed).</summary>
+    private async Task<string?> Ask(string title, string text, params string[] buttons)
+    {
+        string? result = null;
+        var dlg = new Window
+        {
+            Title = title, Width = 440, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Icon = Icon,
+            Background = (Avalonia.Media.IBrush?)this.FindResource("PanelBrush"),
+        };
+        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+        foreach (var b in buttons)
+        {
+            var btn = new Button { Content = b, MinWidth = 90, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+            if (b == buttons[0]) btn.Classes.Add("accent");
+            btn.Click += (_, _) => { result = b; dlg.Close(); };
+            row.Children.Add(btn);
+        }
+        dlg.Content = new StackPanel
+        {
+            Margin = new Thickness(18), Spacing = 16,
+            Children = { new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap }, row },
+        };
+        await dlg.ShowDialog(this);
+        return result;
+    }
+
+    /// <summary>After a crash or power cut: offer the autosaved recovery copy.</summary>
+    private async Task OfferRecovery()
+    {
+        if (MainWindowViewModel.FindRecovery() is not { } info || Vm is not { } vm) return;
+        var answer = await Ask("Recover your map?",
+            $"Midad was not closed normally. A recovery copy of {info.Title} from {info.SavedAt:g} was autosaved. Open it?",
+            "Recover", "Discard");
+        if (answer == "Recover") await vm.RecoverAsync(info);
+        else MainWindowViewModel.DeleteRecovery();
+    }
 
     // ----- Colors -----
 

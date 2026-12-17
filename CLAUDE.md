@@ -203,7 +203,8 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 - **Phase 2 — Dual Right Dock, 6-Stage Render Pipeline & Smart References:**
   - [x] **Step 2.1:** Real per-layer `TileBuffer` backing, compositor (opacity + blend modes), working layer panel (add / delete / duplicate / move / Merge Down, all undoable; thumbnails), PDN layers kept, `.midad` v2 with the layer tree.
   - [x] **Step 2.2:** Eras: year layers in a PDN become eras automatically, Era Soloing, Clone Era (full copy, next year name, rename started).
-  Remaining: Move tool, Copy / Paste, unsaved-changes warning, autosave, & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
+  - [x] Unsaved-changes warning and autosave.
+  Remaining: Move tool, Copy / Paste, & Clone Era, `Ctrl+V` `.ref` paste + 2/3-pt Pin Align + role conversion, `.topo` Multiply, Live `.fx` Color-Extracted Border Glow (`0,0`), Custom Selectable Stripes & Multi-Color Dashed Borders.
 - **Phase 3 — Flag Library, Bilingual Text Groups & Curved Cursive Arabic:**
   `G` Personal Flag Browser pointing to local disk folder, Auto-Learned Nation Swatches, `[ENG | AR]` live object layer, Text Groups with Stroke/Shadow, `HarfBuzzSharp` + `SkiaSharp` curved Arabic.
 - **Phase 4 — HOI4 Auto-Labeling, Point-JSON & Batch Export:**
@@ -269,3 +270,5 @@ Triggered after Magic Wand selecting a territory and entering a state name:
 - Long jobs (open / save / export) show "Estimated time: N s left".
 - Layers: Shift+click eye solos only within its own stack (the Global Stack, e.g. topography, stays). A layer that is on but inside a hidden folder gets a faded eye (GIMP). Group colour is drawn on the eye itself (thicker) and on the active-era bar; no extra dot. Thumbnail preview shows the name above the picture and opens 110 px further left so it never covers the eye / arrow. The fold arrow is 36 px wide with a 14 px chevron; right-click on it opens the row's menu.
 - Launch: `Run Midad.cmd` builds quietly, starts `bin/Release/net11.0/Midad.exe` on its own and closes (no console left on the taskbar); `Midad.lnk` (not in git) starts the exe directly.
+- Unsaved changes (`MainWindowViewModel.Unsaved.cs`): dirty = the history's last step / depth differ from the saved point (undoing back to it is clean). The window title and tab show "*". Closing Midad or opening another map asks Save / Don't Save / Cancel (a small dark dialog built in code, `Ask`).
+- Autosave: every 30 s a timer checks; when unsaved, idle for 20 s and 5 min since the last autosave, the map is written to `%LOCALAPPDATA%\Midad\Autosave\recovery.midad` (+ `recovery.json` with the original path, title, time). A normal close deletes it; at start, a leftover copy is offered ("Recover" opens it as unsaved under its original name, "Discard" deletes it). `AutosaveDir` is settable so tests use a scratch folder.

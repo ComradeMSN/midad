@@ -5,7 +5,7 @@
         xmlns:c="using:Midad.Controls"
         x:Class="Midad.Views.MainWindow"
         x:CompileBindings="False"
-        Title="Midad"
+        Title="{Binding WindowTitle}"
         Icon="avares://Midad/Assets/midad.ico"
         Width="1440" Height="880" MinWidth="1000" MinHeight="600"
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
@@ -345,7 +345,7 @@
             <Border Width="32" Height="16" Background="#34587C" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" VerticalAlignment="Center">
               <Path Data="M4,3 L12,2 L16,6 L22,4 L28,8 L24,12 L14,13 L8,10 L3,8 Z" Fill="#ABA194" Stroke="#000000" StrokeThickness="0.5" />
             </Border>
-            <TextBlock Text="{Binding DocTitle}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding TabTitle}" VerticalAlignment="Center" />
             <Button Classes="flat" Width="18" Height="18" ToolTip.Tip="Close map (not built yet)" Command="{Binding NotYetCommand}" CommandParameter="Close document">
               <Path Classes="icon" Data="{x:Static m:Icons.Close}" StrokeThickness="1.1" />
             </Button>
