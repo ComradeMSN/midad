@@ -22,9 +22,11 @@
     <DockPanel Grid.Row="2" Margin="0,0,0,8">
       <CheckBox DockPanel.Dock="Right" Content="Hide flags already in my library" IsChecked="{Binding HideOwned}" />
       <StackPanel Orientation="Horizontal" Spacing="16">
-        <TextBlock Classes="lbl" Text="Also show" VerticalAlignment="Center" />
+        <TextBlock Classes="lbl" Text="Show" VerticalAlignment="Center" />
+        <CheckBox Content="National" IsChecked="{Binding ShowNational}" ToolTip.Tip="The country's flags and the states before it (untick to see only provinces)" />
         <CheckBox Content="Political" IsChecked="{Binding ShowPolitical}" ToolTip.Tip="Parties, movements, rebel groups" />
-        <CheckBox Content="Provinces and states" IsChecked="{Binding ShowProvinces}" ToolTip.Tip="Governorates, provinces, states, cities (and their own Wikipedia pages)" />
+        <CheckBox Content="Provinces and regions" IsChecked="{Binding ShowProvinces}" ToolTip.Tip="Provinces, states, cities, regions, peoples (Druze, Occitania) and separatist or de facto states (Republika Srpska, Donetsk)" />
+        <CheckBox Content="Modern only" IsChecked="{Binding ModernOnly}" ToolTip.Tip="Only flags in use today" />
       </StackPanel>
     </DockPanel>
 

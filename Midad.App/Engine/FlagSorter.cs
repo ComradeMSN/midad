@@ -89,7 +89,7 @@ public static class FlagSorter
             {
                 var (k, _) = Section(l.Path, page.Kind);
                 if (!l.Kind.StartsWith("Main", StringComparison.OrdinalIgnoreCase) && !l.Kind.StartsWith("Further", StringComparison.OrdinalIgnoreCase)) continue;
-                if (k == SectionKind.Subdivision && IsFirstLevel(l.Title) && !sub.Contains(l.Title)) sub.Add(l.Title);
+                if (k == SectionKind.Subdivision && IsFirstLevel(l.Title) && l.Title.Contains("flag", StringComparison.OrdinalIgnoreCase) && !sub.Contains(l.Title)) sub.Add(l.Title);
                 if (k == SectionKind.National && Regex.IsMatch(l.Title, @"^Flags? of ", RegexOptions.IgnoreCase) && !flagPages.Contains(l.Title)) flagPages.Add(l.Title);
             }
         }

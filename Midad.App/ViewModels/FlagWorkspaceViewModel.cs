@@ -17,7 +17,7 @@ public partial class FlagResult : ObservableObject
     public string Title => Flag.Period.Length > 0 ? Flag.Period : "year unknown: type it below";
     public string Subtitle => Flag.Owner.Length > 0 ? "Flag of " + Flag.Owner : Flag.State.Length > 0 ? Flag.State : Flag.Found == "Wikidata" ? "(from Wikidata)" : "";
     public string Tip => $"{Flag.FileTitle}\n{Flag.Caption}".Trim();
-    public string KindText => Flag.Kind switch { FlagKind.Subdivision => "province / state", FlagKind.Political => "political", FlagKind.Other => "other flag", _ => "" };
+    public string KindText => Flag.Kind switch { FlagKind.Subdivision => "province / region", FlagKind.Political => "political", FlagKind.Other => "other flag", _ => "" };
     [ObservableProperty] private Bitmap? _preview;
     [ObservableProperty] private bool _inLibrary;
 }
@@ -75,6 +75,21 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     [ObservableProperty] private bool _hideOwned = true;
     /// <summary>Political flags (parties, movements, rebels; per the user: there when asked for).</summary>
     [ObservableProperty] private bool _showPolitical;
+    /// <summary>National flags (per the user: on by default, off to see only provinces).</summary>
+    [ObservableProperty] private bool _showNational = true;
+    /// <summary>Only flags in use today (per the user: mostly for provinces).</summary>
+    [ObservableProperty] private bool _modernOnly;
+    partial void OnShowNationalChanged(bool value) => ApplyFilter();
+    partial void OnModernOnlyChanged(bool value) => ApplyFilter();
+    private string? _qid;
+    private bool _regionsLoaded;
+
+    /// <summary>In use today: marked current, or ended this year or last; a province flag without years unless it is under a historical heading.</summary>
+    public static bool IsModern(WikiFlag f) =>
+        f.Current || f.To >= DateTime.Now.Year - 1
+        || f.From == null && f.To == null && f.Kind != FlagKind.National
+           && !System.Text.RegularExpressions.Regex.IsMatch(f.Section + " " + f.Caption, @"\b(historic\w*|former|old|past|colonial|medieval|until)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// <summary>The province / state flags box, the other way round from HideProvinces.</summary>
     public bool ShowProvinces { get => !HideProvinces; set => HideProvinces = !value; }
     // pages of province flags ("Flags of regions of Egypt"), read the first time they are asked for
@@ -90,7 +105,7 @@ public partial class FlagWorkspaceViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ShowProvinces));
         ApplyFilter();
-        if (!value && _subPages.Count > 0) _ = LoadSubPages();
+        if (!value && (_subPages.Count > 0 || !_regionsLoaded && _qid != null)) _ = LoadSubPages();
     }
     partial void OnShowPoliticalChanged(bool value) => ApplyFilter();
 
@@ -105,8 +120,13 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         try
         {
             var known = _all.Select(r => r.Flag.FileTitle).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var added = (await WikiFlags.SubdivisionFlagsAsync(pages, _countryEn, ct)).Where(f => !known.Contains(f.FileTitle)).Select(f => new FlagResult(f)).ToList();
-            _all.AddRange(added);
+            // the provinces' own pages, and regions, peoples and separatist states from Wikidata, at the same time
+            var regionsTask = !_regionsLoaded && _qid != null ? WikiFlags.RegionFlagsAsync(_qid, _countryEn, ct) : Task.FromResult(new List<WikiFlag>());
+            _regionsLoaded = true;
+            var subs = pages.Count > 0 ? await WikiFlags.SubdivisionFlagsAsync(pages, _countryEn, ct) : [];
+            var regions = await regionsTask;
+            foreach (var f in subs.Concat(regions))
+                if (known.Add(f.FileTitle)) _all.Add(new FlagResult(f));
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
         finally { IsBusy = false; ProgressText = ""; ApplyFilter(); }
@@ -146,6 +166,8 @@ public partial class FlagWorkspaceViewModel : ObservableObject
             r.InLibrary = _library.FromSource(r.Flag.FileTitle, OwnerName(r.Flag)) != null;
             if (HideOwned && r.InLibrary) continue;
             if (HideProvinces && r.Flag.Kind == FlagKind.Subdivision) continue;
+            if (!ShowNational && r.Flag.Kind == FlagKind.National) continue;
+            if (ModernOnly && !IsModern(r.Flag)) continue;
             // per the user: no military, naval, royal or other flags at all
             if (r.Flag.Kind == FlagKind.Other) continue;
             if (!ShowPolitical && r.Flag.Kind == FlagKind.Political) continue;
@@ -157,7 +179,9 @@ public partial class FlagWorkspaceViewModel : ObservableObject
         if (missing.Count > 0 && _cts != null) _ = LoadPreviews(missing, _cts.Token);
         SelectedResult = keep != null && Results.Contains(keep) ? keep : Results.FirstOrDefault();
         var hidden = _all.Count - Results.Count;
-        if (_all.Count > 0 && !IsBusy)
+        if (_all.Count > 0 && !IsBusy && Results.Count == 0)
+            Status = (_note ?? "") + $"No flags of {_countryEn} with these boxes. Tick National, Political or Provinces and regions" + (ModernOnly ? ", or untick Modern only." : ".");
+        else if (_all.Count > 0 && !IsBusy)
             Status = (_note ?? "") + $"{Results.Count} flags of {_countryEn}, newest first" + (hidden > 0 ? $" ({hidden} hidden by the boxes below)" : "") + ". Click one, pick its name, Save.";
     }
 
@@ -194,6 +218,8 @@ public partial class FlagWorkspaceViewModel : ObservableObject
                 return;
             }
             _countryEn = country;
+            _qid = found.Qid;
+            _regionsLoaded = false;
             _countryAr = "";
             _acronyms = [];
             _previewAsked.Clear();

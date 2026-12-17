@@ -30,6 +30,9 @@ public static class FlagRules
     private static readonly Regex SubdivisionHeading = new(
         @"\b(subdivisions?|subnational|sub-national|state flags of|states and|states of|states during|federal states|flags of [\w' -]+ states|provinc\w*|governorates?|regions|regional|oblasts?|krais?|prefectur\w*|cantons?|counties|districts?|municipal\w*|cities|city flags?|towns?|departments of|voivodeships?|länder|federal subjects|autonomous|territories|territorial|first-level|second-level|administrative|emirates|special administrative|homelands?|bantustans?|local|parishes|dependencies|overseas|union territor\w*|republics of|constituent|member states|subjects of|princely states?|pre-?colonial|native states?|sultanates|chiefdoms|petty kingdoms|city-states)\b",
         IC);
+    private static readonly Regex PeoplesHeading = new(
+        @"\b(ethnic\w*|minorit\w*|indigenous|native peoples?|tribal|peoples?\b(?!['’])|first nations|nationalities|religious groups?|ethnoreligious|cultural regions?|historical regions?|stateless)\b",
+        IC);
     private static readonly Regex NationalHeading = new(
         @"^(national\b|national flags?|civil and state|state flags?$|current flags?$|flags of the [\w' -]+ federation|the flag$|flag$|state flag$|flags?( and (ensigns?|symbols?))?$)",
         IC);
@@ -50,6 +53,8 @@ public static class FlagRules
         if (h.Length == 0) return SectionKind.Unknown;
         h = Regex.Replace(h, @"\bUnited States\b", "US", RegexOptions.IgnoreCase);
         if (NationalHeading.IsMatch(h)) return SectionKind.National;
+        // peoples and regions without a state of their own (per the user: the Druze flag, Occitania), with the provinces
+        if (PeoplesHeading.IsMatch(h) && !PoliticalHeading.IsMatch(Regex.Replace(h, @"\bgroups?\b", "", RegexOptions.IgnoreCase))) return SectionKind.Subdivision;
         if (SkipHeading.IsMatch(h)) return SectionKind.Skip;
         if (PoliticalHeading.IsMatch(h)) return SectionKind.Political;
         if (SubdivisionHeading.IsMatch(h)) return SectionKind.Subdivision;

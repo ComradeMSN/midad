@@ -204,6 +204,42 @@ public static class WikiFlags
             or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
     }
 
+    /// <summary>
+    /// Regions, peoples and separatist or de facto states of a country from Wikidata (per the user: Republika Srpska
+    /// under Bosnia, Donetsk and Luhansk under Ukraine, Rojava's administration and the Druze under Syria, Occitania
+    /// under France): its first-level divisions (P150) and items in it (P17) that are a de facto regime, a state with
+    /// limited recognition, a historical unrecognized state, a disputed territory, a historical region, an autonomous
+    /// region, a historical nationality or an ethnoreligious group, with a flag (P41). One query; none when it fails.
+    /// </summary>
+    public static async Task<List<WikiFlag>> RegionFlagsAsync(string qid, string country, CancellationToken ct = default)
+    {
+        var q = $@"SELECT ?s (SAMPLE(?l) AS ?label) (SAMPLE(?f) AS ?flag) (SAMPLE(?st) AS ?start) (SAMPLE(?en) AS ?end) WHERE {{
+  {{ wd:{qid} wdt:P150 ?s }} UNION
+  {{ VALUES ?t {{ wd:Q1179466 wd:Q10711424 wd:Q99541706 wd:Q15239622 wd:Q1620908 wd:Q782614 wd:Q2736168 wd:Q11197007 }} ?s wdt:P17 wd:{qid} ; wdt:P31 ?t }}
+  ?s wdt:P41 ?f .
+  OPTIONAL {{ ?s wdt:P571 ?st }} OPTIONAL {{ ?s wdt:P576 ?en }}
+  ?s rdfs:label ?l FILTER(LANG(?l)=""en"")
+}} GROUP BY ?s";
+        try
+        {
+            using var doc = JsonDocument.Parse(await DownloadAsync("https://query.wikidata.org/sparql?format=json&query=" + Uri.EscapeDataString(q), ct));
+            var list = new List<WikiFlag>();
+            foreach (var b in doc.RootElement.GetProperty("results").GetProperty("bindings").EnumerateArray())
+            {
+                string V(string k) => b.TryGetProperty(k, out var x) ? x.GetProperty("value").GetString() ?? "" : "";
+                var file = Uri.UnescapeDataString(V("flag").Split('/').Last()).Replace('_', ' ');
+                if (file.Length == 0 || FlagRules.NotAFlagFile(file)) continue;
+                int? Year(string k) => V(k) is { Length: >= 4 } y && int.TryParse(y[..4], out var n) ? n : null;
+                // a region's founding year is not its flag's (Kyiv 482): kept only for states of the last century
+                var (from, to) = (Year("start") is >= 1900 and var y0 ? y0 : (int?)null, Year("end"));
+                list.Add(new WikiFlag(country, file, from, to, to == null, V("label"), V("label"), FlagKind.Subdivision) { Section = "Regions" });
+            }
+            return list.GroupBy(f => f.FileTitle, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException
+            or TaskCanceledException && !ct.IsCancellationRequested) { return []; }
+    }
+
     /// <summary>Names the flags that belonged to another state after it (see OwnerOf).</summary>
     public static List<WikiFlag> AssignOwners(List<WikiFlag> flags, string country, List<string> states) =>
         flags.Select(f => f.Owner.Length == 0 && f.Kind == FlagKind.National && OwnerOf(f, country, states) is { } o ? f with { Owner = o } : f).ToList();
