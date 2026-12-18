@@ -17,7 +17,7 @@ public partial class MainWindowViewModel : ViewModelBase
         [ToolKind.Brush] = ["Size", "Shape", "Opacity", "HardEdge", "BorderLock", "Pattern"],
         [ToolKind.Eraser] = ["Size", "Shape", "Opacity", "HardEdge", "BorderLock"],
         [ToolKind.Bucket] = ["Tolerance", "Contiguous", "GapJump", "BorderLock", "Pattern"],
-        [ToolKind.Wand] = ["SelMode", "Tolerance", "Contiguous", "GapJump"],
+        [ToolKind.Wand] = ["SelMode", "Tolerance", "Contiguous", "GapJump", "BorderLock"],
         [ToolKind.Lasso] = ["SelMode", "LassoType"],
         [ToolKind.Picker] = ["Sample", "SwitchBack"],
         [ToolKind.Line] = ["Size", "Opacity", "LineType", "LineStyle", "HardEdge"],

@@ -125,7 +125,7 @@ public partial class MainWindowViewModel
     {
         var global = live.ForceGlobal || !Contiguous;
         var mode = live.ForcedMode ?? (SelectionMode)SelModeIndex;
-        double tol = Tolerance; var gap = (int)GapJump;
+        double tol = Tolerance; var gap = (int)GapJump; var lockB = BorderLock;
         int px = (int)Math.Floor(live.X), py = (int)Math.Floor(live.Y);
         var layer = live.Layer;
         var baseSel = live.BaseSelection;
@@ -133,7 +133,7 @@ public partial class MainWindowViewModel
         var sw = Stopwatch.StartNew();
         var (combined, count) = await Task.Run(() =>
         {
-            var found = FloodFill.Find(layer, px, py, tol, !global, gap, lockBorders: false);
+            var found = FloodFill.Find(layer, px, py, tol, !global, gap, lockBorders: lockB);
             var c = SelectionMask.Combine(baseSel, found, mode);
             if (!c.IsEmpty) OutlinesFor(c);
             return (c, found.CountPixels());
