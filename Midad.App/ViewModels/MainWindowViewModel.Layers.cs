@@ -340,6 +340,7 @@ public partial class MainWindowViewModel
         var target = list[i + 1];
         if (target.IsLocked) { StatusMessage = $"Layer \"{target.Name}\" is locked"; return; }
         if (target.Flag != null) { StatusMessage = $"\"{target.Name}\" is a placed flag: nothing can be merged into it"; return; }
+        if (target.Labels != null) { StatusMessage = $"\"{target.Name}\" holds labels: nothing can be merged into it"; return; }
         DropPending();
         var session = new TileEditSession(below);
         using (var paint = new SKPaint

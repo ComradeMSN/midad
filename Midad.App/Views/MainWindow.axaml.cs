@@ -49,6 +49,7 @@ public partial class MainWindow : Window
             if (Vm is not { } vm) return;
             vm.FitRequested += () => MapCanvas.FitToScreen();
             vm.ActualSizeRequested += () => MapCanvas.ActualSize();
+            vm.LabelTextFocusRequested += FocusLabelBox;
         };
     }
 
@@ -134,7 +135,7 @@ public partial class MainWindow : Window
         {
             var step = shift ? 10 : 1;
             var (dx, dy) = e.Key switch { Key.Left => (-step, 0), Key.Right => (step, 0), Key.Up => (0, -step), _ => (0, step) };
-            if (vm.NudgeFlag(dx, dy)) { e.Handled = true; return; }
+            if (vm.NudgeFlag(dx, dy) || vm.NudgeLabel(dx, dy)) { e.Handled = true; return; }
         }
         if (e.KeyModifiers != KeyModifiers.None) return;
 
@@ -437,6 +438,22 @@ public partial class MainWindow : Window
     {
         if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.DeleteFlag(card);
     }
+
+    // Text tool: Enter in a label box finishes the label and gives the keys back to the map
+    private void LabelText_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape) || Vm is not { } vm) return;
+        vm.EnterPressed();
+        MapCanvas.Focus();
+        e.Handled = true;
+    }
+
+    private void FocusLabelBox(bool arabic) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        var box = this.FindControl<TextBox>(arabic ? "LabelArBox" : "LabelEnBox");
+        box?.Focus();
+        box?.SelectAll();
+    }, Avalonia.Threading.DispatcherPriority.Input);
 
     private Point? _cardDragStart;
     private bool _cardDragging;

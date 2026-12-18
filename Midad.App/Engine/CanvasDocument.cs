@@ -432,4 +432,6 @@ public sealed class MapSettings
     public bool? FlagNames { get; set; }
     /// <summary>Name height as a percentage of the flag's height.</summary>
     public double? FlagNameSize { get; set; }
+    /// <summary>Label group styles (Text tool); a group missing here uses its default.</summary>
+    public Dictionary<LabelGroup, LabelStyle>? LabelStyles { get; set; }
 }

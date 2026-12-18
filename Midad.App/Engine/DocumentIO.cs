@@ -273,6 +273,7 @@ public static class DocumentIO
         public string? Id { get; set; }
         public string? LinkId { get; set; }
         public ManifestFlag? Flag { get; set; }
+        public List<MapLabel>? Labels { get; set; }
     }
 
     /// <summary>A placed flag: its picture (flags/&lt;hash&gt;.png, stored once) and its box on the map.</summary>
@@ -323,6 +324,7 @@ public static class DocumentIO
                 Glow = n.Role == LayerRole.Glow ? n.Glow : null,
                 Stripes = n.Stripes,
                 Id = n.Id, LinkId = n.LinkId,
+                Labels = n.Labels,
             };
             if (n.Flag is { } f)
             {
@@ -455,6 +457,7 @@ public static class DocumentIO
                     LinkId = n.LinkId,
                 };
                 if (!string.IsNullOrEmpty(n.Id)) node.Id = n.Id;
+                if (n.Labels != null) node.Labels = n.Labels;
                 if (n.Flag is { } mf && Picture(mf.Picture) is { } pic)
                     node.Flag = new PlacedFlag(pic)
                     {

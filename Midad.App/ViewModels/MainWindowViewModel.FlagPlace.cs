@@ -40,6 +40,9 @@ public partial class MainWindowViewModel
         _syncingFlagHeight = false;
         LoadFlagLook();
         RenderAllFlags();
+        _labelNode = null; _labelId = null; _labelIsNew = false; _pendingLayer = null;
+        RenderAllLabels();
+        LoadGroupStyle();
     }
 
     partial void OnFlagHeightChanged(double value)
@@ -87,6 +90,7 @@ public partial class MainWindowViewModel
     /// <summary>Shows the selected flag's box and corner handles (or clears them).</summary>
     private void UpdateFlagOverlay()
     {
+        if (SelectedTool.Kind == ToolKind.Text) return; // the Text tool draws its own handles
         if (SelectedTool.Kind != ToolKind.Flag)
         {
             if (SelectedTool.Kind != ToolKind.Move && _move == null && Overlay?.Frame != null) { Overlay = null; CanvasInvalidated?.Invoke(); }
@@ -246,6 +250,7 @@ public partial class MainWindowViewModel
     /// <summary>Delete with the Flag tool removes the selected flag (its layer); otherwise erases the selection.</summary>
     public void DeletePressed()
     {
+        if (DeleteSelectedLabel()) return;
         if (SelectedFlag is { } n)
         {
             if (n.IsLocked) { StatusMessage = $"Layer \"{n.Name}\" is locked"; return; }

@@ -92,6 +92,7 @@ public partial class MainWindowViewModel
     {
         if (_pin != null) return "pin";
         if (SelectedTool.Kind == ToolKind.Flag) return FlagHoverCursor(x, y);
+        if (SelectedTool.Kind == ToolKind.Text) return LabelHoverCursor(x, y);
         if (SelectedTool.Kind != ToolKind.Move || MoveModeIndex != 0 || _move == null) return null;
         var (kind, h) = HitMove(_move, x, y);
         if (kind == DragKind.Move) return "move";

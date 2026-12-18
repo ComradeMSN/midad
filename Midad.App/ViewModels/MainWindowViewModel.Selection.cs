@@ -89,6 +89,11 @@ public partial class MainWindowViewModel
             StatusMessage = "This is an era folder: pick one of its layers to paint on";
             return true;
         }
+        if (SelectedLayer is { Labels: not null } lab)
+        {
+            StatusMessage = $"\"{lab.Name}\" holds labels: edit them with the Text tool (T)";
+            return true;
+        }
         if (SelectedLayer is { Flag: not null } flag)
         {
             StatusMessage = $"\"{flag.Name}\" is a placed flag: move or resize it with the Flag tool (G)";
@@ -370,6 +375,7 @@ public partial class MainWindowViewModel
     {
         if (_pin != null) { CancelPinAlign(); return; }
         if (CancelFlagPick()) return;
+        if (DeselectLabel()) return;
         if (_pickForGlow)
         {
             _pickForGlow = false;

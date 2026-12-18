@@ -46,6 +46,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
         RememberPreviousTool(oldValue);
         OnFlagSelectionChanged();
+        OnLabelToolChanged();
     }
 
     private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);
@@ -89,6 +90,9 @@ public partial class MainWindowViewModel : ICanvasToolHost
             case ToolKind.Flag:
                 FlagDown(x, y, rightButton);
                 break;
+            case ToolKind.Text:
+                LabelDown(x, y, rightButton);
+                break;
             default:
                 StatusMessage = $"{SelectedTool.Name} arrives in a later phase";
                 break;
@@ -102,6 +106,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Line) { LineDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Move) { _lastMoveX = x; _lastMoveY = y; MoveDrag(x, y); return; }
         if (SelectedTool.Kind == ToolKind.Flag) { FlagDrag(x, y); return; }
+        if (SelectedTool.Kind == ToolKind.Text) { LabelDrag(x, y); return; }
         if (_liveDragging) { LiveDrag(x, y); return; }
         if (_dash != null) { _dash.LineTo(x, y); CanvasInvalidated?.Invoke(); return; }
         if (_stroke == null) return;
@@ -116,6 +121,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Line) { LineUp(); return; }
         if (SelectedTool.Kind == ToolKind.Move) { MoveUp(_lastMoveX, _lastMoveY); return; }
         if (SelectedTool.Kind == ToolKind.Flag) { FlagUp(); return; }
+        if (SelectedTool.Kind == ToolKind.Text) { LabelUp(); return; }
         if (_liveDragging) { LiveDragEnd(); return; }
         if (_session == null) return;
         IUndoCommand? cmd = _session.Commit(_strokeName);

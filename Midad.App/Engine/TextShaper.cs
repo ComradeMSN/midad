@@ -76,40 +76,87 @@ public static class TextShaper
         return (blob, face, font);
     });
 
+    private enum Dir { L, R, N }
+
+    private static Dir DirOf(char c)
+    {
+        if (c is >= '\u0660' and <= '\u0669' or >= '\u06F0' and <= '\u06F9') return Dir.L; // Arabic-Indic digits read left to right
+        if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF') return Dir.R;
+        if (char.IsLetterOrDigit(c)) return Dir.L;
+        return Dir.N;
+    }
+
+    /// <summary>
+    /// Splits a line into runs of one direction (a small bidi: an Arabic line is right to left, numbers and Latin
+    /// words inside it stay left to right, spaces and marks go with their neighbours), in reading order.
+    /// </summary>
+    private static List<(int Start, int Length, bool Rtl)> Runs(string text, bool rtlLine)
+    {
+        var dirs = text.Select(DirOf).ToArray();
+        for (var i = 0; i < dirs.Length; i++)
+        {
+            if (dirs[i] != Dir.N) continue;
+            var j = i;
+            while (j < dirs.Length && dirs[j] == Dir.N) j++;
+            var prev = i > 0 ? dirs[i - 1] : (rtlLine ? Dir.R : Dir.L);
+            var next = j < dirs.Length ? dirs[j] : (rtlLine ? Dir.R : Dir.L);
+            var d = prev == next ? prev : (rtlLine ? Dir.R : Dir.L);
+            for (var k = i; k < j; k++) dirs[k] = d;
+            i = j - 1;
+        }
+        var runs = new List<(int, int, bool)>();
+        for (var i = 0; i < dirs.Length;)
+        {
+            var j = i;
+            while (j < dirs.Length && dirs[j] == dirs[i]) j++;
+            runs.Add((i, j - i, dirs[i] == Dir.R));
+            i = j;
+        }
+        return runs;
+    }
+
     /// <summary>Shapes one line. <paramref name="spacing"/> adds that many pixels after every letter (not inside Arabic joins).</summary>
     public static ShapedText Shape(string text, SKTypeface tf, float size, float spacing = 0)
     {
         var font = new SKFont(tf, size) { Subpixel = true, Edging = SKFontEdging.Antialias };
         if (string.IsNullOrEmpty(text)) return new ShapedText(font, [], [], [], 0);
         var hb = HarfBuzzFor(tf);
-        GlyphInfo[] infos;
-        GlyphPosition[] pos;
-        lock (ShapeLock)
-        {
-            using var buf = new HbBuffer();
-            buf.AddUtf16(text);
-            buf.GuessSegmentProperties();
-            hb.Font.Shape(buf);
-            infos = buf.GlyphInfos.ToArray();
-            pos = buf.GlyphPositions.ToArray();
-        }
-        var k = size / Scale;
         var arabic = HasArabic(text);
-        var glyphs = new ushort[infos.Length];
-        var points = new SKPoint[infos.Length];
-        var advances = new float[infos.Length];
+        var runs = Runs(text, arabic);
+        if (arabic) runs.Reverse(); // a right-to-left line shows its last run on the left
+        var k = size / Scale;
+        var glyphs = new List<ushort>();
+        var points = new List<SKPoint>();
+        var advances = new List<float>();
         float x = 0;
-        for (var i = 0; i < infos.Length; i++)
+        foreach (var (start, length, rtl) in runs)
         {
-            glyphs[i] = (ushort)infos[i].Codepoint;
-            // HarfBuzz +Y is up, Skia +Y is down
-            points[i] = new SKPoint(x + pos[i].XOffset * k, -pos[i].YOffset * k);
-            // letter spacing never splits a joined Arabic word: only after spaces there
-            var extra = !arabic || (infos[i].Cluster < text.Length && char.IsWhiteSpace(text[(int)infos[i].Cluster])) ? spacing : 0;
-            advances[i] = pos[i].XAdvance * k + extra;
-            x += advances[i];
+            GlyphInfo[] infos;
+            GlyphPosition[] pos;
+            lock (ShapeLock)
+            {
+                using var buf = new HbBuffer();
+                buf.AddUtf16(text, start, length);
+                buf.GuessSegmentProperties();
+                buf.Direction = rtl ? Direction.RightToLeft : Direction.LeftToRight;
+                hb.Font.Shape(buf);
+                infos = buf.GlyphInfos.ToArray();
+                pos = buf.GlyphPositions.ToArray();
+            }
+            for (var i = 0; i < infos.Length; i++)
+            {
+                glyphs.Add((ushort)infos[i].Codepoint);
+                // HarfBuzz +Y is up, Skia +Y is down
+                points.Add(new SKPoint(x + pos[i].XOffset * k, -pos[i].YOffset * k));
+                var cluster = (int)infos[i].Cluster;
+                // letter spacing never splits a joined Arabic word: there only after spaces
+                var extra = !rtl || (cluster < text.Length && char.IsWhiteSpace(text[cluster])) ? spacing : 0;
+                var adv = pos[i].XAdvance * k + extra;
+                advances.Add(adv);
+                x += adv;
+            }
         }
-        if (spacing != 0 && !arabic && infos.Length > 0) x -= spacing; // no spacing after the last letter
-        return new ShapedText(font, glyphs, points, advances, Math.Max(0, x));
+        if (spacing != 0 && !arabic && glyphs.Count > 0) x -= spacing; // no spacing after the last letter
+        return new ShapedText(font, glyphs.ToArray(), points.ToArray(), advances.ToArray(), Math.Max(0, x));
     }
 }

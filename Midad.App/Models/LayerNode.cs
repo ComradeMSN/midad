@@ -50,6 +50,9 @@ public partial class LayerNode : ObservableObject
     public PlacedFlag? Flag { get; set; }
     public bool IsFlag => Flag != null;
 
+    /// <summary>A Labels layer's labels (Text tool); the layer's pixels are drawn from them. Null for other layers.</summary>
+    public List<MapLabel>? Labels { get; set; }
+
     /// <summary>Scratch value for importers (not saved, not shown).</summary>
     public object? Tag { get; set; }
     public ObservableCollection<LayerNode> Children { get; } = new();
@@ -179,6 +182,7 @@ public partial class LayerNode : ObservableObject
             Glow = Glow?.Clone(),
             LinkId = LinkId,
             Flag = Flag?.Copy(),
+            Labels = Labels?.Select(l => l.Copy()).ToList(),
         };
         foreach (var c in Children)
         {

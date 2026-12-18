@@ -9,7 +9,7 @@ using SkiaSharp;
 
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
-var fails = FlagTests.Engine() + FlagTests.Tool();
+var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -157,6 +157,11 @@ static class FlagTests
         Check(word.Glyphs.Length == 3 && alone.Glyphs.Length == 1, "three Arabic letters give three glyphs");
         Check(!word.Glyphs.Contains(alone.Glyphs[0]), "the joined meem is not the stand-alone meem (letters connect)");
         Check(word.Positions[0].X < word.Positions[2].X && word.Width > 0, "glyphs come in screen order");
+        // numbers inside Arabic keep their own order (small bidi): the digits of 1945 are drawn 1, 9, 4, 5 from the left
+        var mixed = TextShaper.Shape("عام 1945", tfAr, 40);
+        var digits = TextShaper.Shape("1945", tfAr, 40);
+        var firstDigit = Array.IndexOf(mixed.Glyphs, digits.Glyphs[0]);
+        Check(firstDigit >= 0 && mixed.Glyphs.Skip(firstDigit).Take(4).SequenceEqual(digits.Glyphs) && firstDigit < 2, "1945 inside Arabic reads 1945, on the left of the word");
         var latin = TextShaper.Shape("Egypt", TextShaper.Typeface("DejaVu Sans", true, false, false), 40, spacing: 5);
         var latin0 = TextShaper.Shape("Egypt", TextShaper.Typeface("DejaVu Sans", true, false, false), 40);
         Check(Math.Abs(latin.Width - latin0.Width - 20) < 0.01, "letter spacing adds space between letters only");
@@ -295,6 +300,188 @@ static class FlagTests
         vm.CancelPending();
         Check(vm.PickedFlag == null, "Esc drops the picked flag");
         Directory.Delete(root, true);
+        return fails;
+    }
+}
+
+/// <summary>Labels (Phase 3): shaping, straight and curved drawing, groups, the Text tool, undo, saving.</summary>
+static class LabelTests
+{
+    private static int fails;
+    private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+    private static SKColor Px(TileBuffer b, int x, int y)
+    {
+        var t = b.GetTile(x / 512, y / 512, false);
+        return t == null ? SKColors.Transparent : t.GetPixel(x % 512, y % 512);
+    }
+    private static int Ink(TileBuffer b, SKRectI area)
+    {
+        var k = 0;
+        for (var y = area.Top; y < area.Bottom; y++) for (var x = area.Left; x < area.Right; x++) if (Px(b, x, y).Alpha > 128) k++;
+        return k;
+    }
+
+    public static int Engine()
+    {
+        fails = 0;
+        var styles = new Dictionary<LabelGroup, LabelStyle> { [LabelGroup.States] = LabelStyle.DefaultFor(LabelGroup.States) with { Font = "DejaVu Sans" } };
+        var l = new MapLabel { TextEn = "EGYPT", TextAr = "مصر", Group = LabelGroup.States, X = 1000, Y = 600 };
+        var st = LabelRender.StyleOf(styles, l.Group);
+        var b = LabelRender.Bounds(l, st, false);
+        Check(b.Width > 100 && b.Height > 30 && b.Left < 1000 && b.Right > 1000 && b.Top < 600 && b.Bottom > 600, $"straight label centred on its point: {b}");
+        var buf = new TileBuffer(4000, 2000);
+        var list = new List<MapLabel> { l };
+        LabelRender.Render(buf, list, styles, false);
+        var inkEn = Ink(buf, b);
+        Check(inkEn > 300, $"English label drawn ({inkEn} px)");
+        Check(Ink(buf, SKRectI.Create(0, 0, 900, 500)) == 0, "nothing drawn far from the label");
+        LabelRender.Render(buf, list, styles, true);
+        var bAr = LabelRender.Bounds(l, st, true);
+        var inkAr = Ink(buf, bAr);
+        Check(inkAr > 100 && inkAr != inkEn, $"ENG | AR switch draws the Arabic text ({inkAr} px)");
+        // turned label
+        l.Angle = 90;
+        var bt = LabelRender.Bounds(l, st, false);
+        Check(bt.Height > bt.Width, $"a label turned 90 degrees is tall: {bt}");
+        l.Angle = 0;
+        // curved label: Arabic stays one shaped run laid along the curve
+        var c = new MapLabel { TextEn = "MEDITERRANEAN SEA", TextAr = "البحر المتوسط", Group = LabelGroup.States, X = 2000, Y = 1000 };
+        c.Curve = MapLabel.DefaultCurve(2000, 1000, 600);
+        Check(c.IsCurved && c.Curve[3] < 1000, "default curve bends upwards through the middle handle");
+        var cl = new List<MapLabel> { c };
+        var cb = new TileBuffer(4000, 2000);
+        LabelRender.Render(cb, cl, styles, true);
+        var cbx = LabelRender.Bounds(c, st, true);
+        Check(Ink(cb, cbx) > 200, "curved Arabic label drawn");
+        // ink near the ends sits lower than in the middle (the text follows the arc)
+        int RowOfInk(int x0, int x1)
+        {
+            for (var y = cbx.Top; y < cbx.Bottom; y++) for (var x = x0; x < x1; x++) if (Px(cb, x, y).Alpha > 128) return y;
+            return int.MaxValue;
+        }
+        LabelRender.Render(cb, cl, styles, false);
+        var topMid = RowOfInk(1990, 2010);
+        var topEnd = RowOfInk(1760, 1790);
+        Check(topMid < topEnd, $"curved text follows the arc (middle top {topMid}, end top {topEnd})");
+        // reversed curve (end left of start) is still drawn left to right, not upside down
+        var r = c.Copy(); r.Curve = [c.Curve[4], c.Curve[5], c.Curve[2], c.Curve[3], c.Curve[0], c.Curve[1]];
+        var rb = new TileBuffer(4000, 2000);
+        LabelRender.Render(rb, [r], styles, false);
+        var same = 0; var diff = 0;
+        for (var y = cbx.Top; y < cbx.Bottom; y += 2) for (var x = cbx.Left; x < cbx.Right; x += 2) { if ((Px(rb, x, y).Alpha > 128) == (Px(cb, x, y).Alpha > 128)) same++; else diff++; }
+        Check(diff < same / 50, $"a curve drawn right to left gives the same text ({diff} of {same + diff} differ)");
+        // outline and shadow of the year stamp
+        var y1945 = new MapLabel { TextEn = "1945", Group = LabelGroup.YearStamp, X = 300, Y = 300 };
+        var ys = LabelStyle.DefaultFor(LabelGroup.YearStamp) with { Font = "DejaVu Sans" };
+        Check(ys.Bold && ys.Italic && ys.Outline && ys.Shadow, "year stamp default: bold italic, outline and shadow");
+        var yb = new TileBuffer(1000, 1000);
+        LabelRender.Render(yb, [y1945], new Dictionary<LabelGroup, LabelStyle> { [LabelGroup.YearStamp] = ys }, false);
+        var area = LabelRender.Bounds(y1945, ys, false);
+        int white = 0, black = 0;
+        for (var yy = area.Top; yy < area.Bottom; yy++) for (var xx = area.Left; xx < area.Right; xx++)
+        {
+            var p = Px(yb, xx, yy);
+            if (p.Alpha > 250 && p.Red > 240 && p.Green > 240) white++;
+            if (p.Alpha > 250 && p.Red < 20) black++;
+        }
+        Check(white > 500 && black > 200, $"white letters with a black outline ({white} white, {black} black)");
+        // undo command restores the list
+        var cmdList = new List<MapLabel> { l.Copy() };
+        var before = LabelsCommand.Snapshot(cmdList);
+        cmdList[0].X += 50;
+        var redraws = 0;
+        var cmd = new LabelsCommand("Move Label", cmdList, before, LabelsCommand.Snapshot(cmdList), () => redraws++);
+        cmd.Undo();
+        Check(cmdList[0].X == 1000 && redraws == 1, "LabelsCommand undo restores the label");
+        cmd.Redo();
+        Check(cmdList[0].X == 1050 && redraws == 2, "and redo moves it again");
+        return fails;
+    }
+
+    public static int Tool()
+    {
+        fails = 0;
+        AppSettings.Dir = Path.Combine(Path.GetTempPath(), "labeltest-" + Guid.NewGuid().ToString("N")[..6]);
+        var vm = new MainWindowViewModel();
+        vm.SelectToolByKey("T");
+        vm.FontName = "DejaVu Sans"; // Segoe UI is not on Linux
+        var era = vm.ActiveEra!;
+        var steps = vm.Document.History.Done.Count;
+        bool? focus = null;
+        vm.LabelTextFocusRequested += a => focus = a;
+        vm.PointerDown(3000, 2000, false, KeyModifiers.None); vm.PointerUp();
+        Check(vm.HasSelectedLabel && focus == false, "a click starts a label and asks for the English box");
+        var layer = era.Children.FirstOrDefault(n => n.Labels != null);
+        Check(layer != null && era.Children[0] == layer && layer.Role == LayerRole.Labels, "a Labels layer appears at the top of the active era");
+        Check(vm.Document.History.Done.Count == steps, $"no step until text is typed: {string.Join(", ", vm.Document.History.Done.Skip(steps).Select(c => c.Name))}");
+        vm.LabelTextEn = "E";
+        vm.LabelTextEn = "EG";
+        vm.LabelTextEn = "EGYPT";
+        Check(vm.Document.History.Last!.Name == "Add Label" && vm.Document.History.Done.Count == steps + 1, $"first letter makes one Add Label step, then typing merges ({vm.Document.History.Done.Count - steps})");
+        var lab = layer!.Labels![0];
+        Check(Ink(layer.Pixels!, LabelRender.Bounds(lab, LabelRender.StyleOf(vm.Document.Settings.LabelStyles, lab.Group), false)) > 200, "the label is drawn on its layer");
+        vm.LabelTextAr = "مصر";
+        Check(lab.TextAr == "مصر" && lab.TextEn == "EGYPT", "Arabic text kept beside the English one");
+        // Enter finishes; an empty new label disappears
+        vm.EnterPressed();
+        Check(!vm.HasSelectedLabel, "Enter lets go of the label");
+        vm.PointerDown(500, 500, false, KeyModifiers.None); vm.PointerUp();
+        var n0 = layer.Labels.Count;
+        vm.CancelPending();
+        Check(layer.Labels.Count == n0 - 1, "a label left empty is removed");
+        // select by click, drag to move
+        vm.PointerDown(3000, 2000, false, KeyModifiers.None);
+        vm.PointerDrag(3100, 2050);
+        vm.PointerUp();
+        Check(lab.X == 3100 && lab.Y == 2050 && vm.Document.History.Last!.Name == "Move Label", "dragging a label moves it (one step)");
+        vm.UndoCommand.Execute(null);
+        lab = layer.Labels[0];
+        Check(lab.X == 3000 && lab.Y == 2000, "undo puts it back");
+        // the label is selected again by clicking it
+        vm.PointerDown(3000, 2000, false, KeyModifiers.None); vm.PointerUp();
+        Check(vm.HasSelectedLabel, "click selects it");
+        // group style: size changes every label of the group, undoable
+        var b0 = LabelRender.Bounds(layer.Labels[0], LabelRender.StyleOf(vm.Document.Settings.LabelStyles, LabelGroup.States), false);
+        vm.FontSize = 80;
+        var b1 = LabelRender.Bounds(layer.Labels[0], LabelRender.StyleOf(vm.Document.Settings.LabelStyles, LabelGroup.States), false);
+        Check(b1.Width > b0.Width * 1.5 && vm.Document.History.Last!.Name == "Label Size", $"group size makes the label bigger ({b0.Width} to {b1.Width})");
+        vm.UndoCommand.Execute(null);
+        Check(vm.FontSize == 40, "undo brings the size back in the bar");
+        // switch to curved
+        vm.TextPathIndex = 1;
+        Check(layer.Labels[0].IsCurved, "Path: Curved bends the selected label");
+        Check(vm.Overlay?.Handles.Count == 3, "a curved label shows 3 handles");
+        // per-label scale
+        vm.LabelScale = 50;
+        Check(layer.Labels[0].Scale == 50, "per-label size");
+        // language switch redraws
+        vm.IsArabic = true;
+        Check(Ink(layer.Pixels!, SKRectI.Create(0, 0, 4000, 4000)) > 50, "AR draws the Arabic text");
+        vm.IsEnglish = true;
+        // delete
+        vm.DeletePressed();
+        Check(layer.Labels.Count == 0, "Delete removes the selected label");
+        vm.UndoCommand.Execute(null);
+        Check(layer.Labels.Count == 1, "undo brings it back");
+        // save / open keeps labels and group styles
+        vm.FontSize = 55;
+        var path = Path.Combine(AppSettings.Dir, "labels.midad");
+        Directory.CreateDirectory(AppSettings.Dir);
+        DocumentIO.SaveMidad(vm.Document, path);
+        var back = DocumentIO.LoadMidad(path);
+        var bl = back.AllNodes().First(n => n.Labels != null);
+        Check(bl.Labels!.Count == 1 && bl.Labels[0].TextAr == "مصر" && bl.Labels[0].IsCurved && bl.Labels[0].Scale == 50, "labels saved with text, curve and size");
+        Check(back.Settings.LabelStyles?[LabelGroup.States].Size == 55, "group styles saved in the map");
+        // Clone Era copies labels
+        var copy = era.Clone(null);
+        var cl = copy.Children.First(n => n.Labels != null);
+        Check(cl.Labels!.Count == 1 && cl.Labels[0] != layer.Labels[0], "Clone Era copies the labels");
+        // painting on the Labels layer is refused
+        vm.SelectedLayer = layer;
+        vm.SelectToolByKey("B");
+        vm.PointerDown(10, 10, false, KeyModifiers.None); vm.PointerUp();
+        Check(vm.StatusMessage.Contains("labels"), $"brush refused on the Labels layer: {vm.StatusMessage}");
+        Directory.Delete(AppSettings.Dir, true);
         return fails;
     }
 }

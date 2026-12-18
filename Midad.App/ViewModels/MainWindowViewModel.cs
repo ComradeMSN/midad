@@ -142,15 +142,6 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private Color _dashColor3 = Color.Parse("#000000");
     [ObservableProperty] private int _samplingIndex;
     [ObservableProperty] private bool _lockAspect = true;
-    [ObservableProperty] private int _textPathIndex;
-    [ObservableProperty] private int _textGroupIndex;
-    [ObservableProperty] private string _fontName = "Inter";
-    [ObservableProperty] private double _fontSize = 24;
-    [ObservableProperty] private bool _fontBold;
-    [ObservableProperty] private bool _fontItalic;
-    [ObservableProperty] private double _letterSpacing;
-    [ObservableProperty] private bool _textOutline = true;
-    [ObservableProperty] private bool _textShadow;
     [ObservableProperty] private bool _autoLearn = true;
 
     public double SizeMax => SelectedTool.Kind == ToolKind.Line ? 50 : 200;

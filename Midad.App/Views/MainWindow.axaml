@@ -379,29 +379,45 @@
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowTextPath}">
               <TextBlock Classes="lbl" Text="Path" />
-              <ComboBox Classes="compact" Width="76" SelectedIndex="{Binding TextPathIndex}">
-                <ComboBoxItem Content="Box" /><ComboBoxItem Content="Curved" />
-              </ComboBox>
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Classes="seg" GroupName="textpath" Content="Straight" Padding="6,0" ToolTip.Tip="Straight label (turn it with the Angle box)" IsChecked="{Binding TextPathIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
+                <RadioButton Classes="seg" GroupName="textpath" Content="Curved" Padding="6,0" ToolTip.Tip="Curved label: drag its 3 handles (start, middle, end) to bend it" IsChecked="{Binding TextPathIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
+              </StackPanel>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowTextGroup}">
               <TextBlock Classes="lbl" Text="Group" />
-              <ComboBox Classes="compact" Width="94" SelectedIndex="{Binding TextGroupIndex}">
-                <ComboBoxItem Content="States" /><ComboBoxItem Content="Regions" /><ComboBoxItem Content="Cities" /><ComboBoxItem Content="Seas" /><ComboBoxItem Content="YearStamp" />
+              <ComboBox Classes="compact" Width="94" SelectedIndex="{Binding TextGroupIndex}" ToolTip.Tip="Label group: font, size, colour, outline and shadow are shared by every label of the group">
+                <ComboBoxItem Content="States" /><ComboBoxItem Content="Regions" /><ComboBoxItem Content="Cities" /><ComboBoxItem Content="Seas" /><ComboBoxItem Content="Year stamp" />
               </ComboBox>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowFont}">
-              <TextBox Classes="num" Width="90" Text="{Binding FontName}" ToolTip.Tip="Font" />
-              <c:NumericStepper Width="56" Minimum="4" Maximum="999" Value="{Binding FontSize}" ToolTip.Tip="Font size" />
+              <ComboBox Classes="compact" Width="130" ItemsSource="{Binding FontFamilies}" SelectedItem="{Binding FontName}" ToolTip.Tip="Font of this group" />
+              <c:NumericStepper Width="56" Minimum="2" Maximum="2000" Value="{Binding FontSize}" ToolTip.Tip="Text size of this group in map pixels" />
               <ToggleButton Classes="flat hl" IsChecked="{Binding FontBold}" ToolTip.Tip="Bold"><TextBlock Text="B" FontWeight="Bold" /></ToggleButton>
               <ToggleButton Classes="flat hl" IsChecked="{Binding FontItalic}" ToolTip.Tip="Italic"><TextBlock Text="I" FontStyle="Italic" FontFamily="Georgia" /></ToggleButton>
               <TextBlock Classes="lbl" Text="Spacing" Margin="4,0" />
-              <c:NumericStepper Width="52" Minimum="-20" Maximum="100" Value="{Binding LetterSpacing}" />
+              <c:NumericStepper Width="52" Minimum="-20" Maximum="200" Value="{Binding LetterSpacing}" ToolTip.Tip="Space between letters in pixels (joined Arabic letters are never pulled apart)" />
+              <Button Classes="flat" Width="22" Height="22" Margin="4,0,0,0" Command="{Binding UsePrimaryForLabelsCommand}" ToolTip.Tip="Text colour of this group: click to use the primary colour">
+                <Border Width="14" Height="14" BorderBrush="#808080" BorderThickness="1"><Border.Background><SolidColorBrush Color="{Binding LabelColor}" /></Border.Background></Border>
+              </Button>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowOutline}">
-              <CheckBox Classes="compact" Content="Outline" IsChecked="{Binding TextOutline}" />
+              <CheckBox Classes="compact" Content="Outline" IsChecked="{Binding TextOutline}" ToolTip.Tip="Outline around the letters of this group" />
+              <c:NumericStepper Width="48" Minimum="0" Maximum="50" Value="{Binding OutlineWidth}" IsEnabled="{Binding TextOutline}" ToolTip.Tip="Outline width in pixels" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowShadow}">
-              <CheckBox Classes="compact" Content="Shadow" IsChecked="{Binding TextShadow}" />
+              <CheckBox Classes="compact" Content="Shadow" IsChecked="{Binding TextShadow}" ToolTip.Tip="Soft drop shadow under the letters of this group" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding HasSelectedLabel}">
+              <TextBlock Classes="lbl" Text="ENG" />
+              <TextBox Name="LabelEnBox" Classes="num" Width="140" Text="{Binding LabelTextEn}" KeyDown="LabelText_KeyDown" ToolTip.Tip="English text of the selected label (Enter: done)" />
+              <TextBlock Classes="lbl" Text="AR" Margin="6,0,4,0" />
+              <TextBox Name="LabelArBox" Classes="num" Width="140" Text="{Binding LabelTextAr}" FlowDirection="RightToLeft" KeyDown="LabelText_KeyDown" ToolTip.Tip="Arabic text of the selected label (Enter: done)" />
+              <TextBlock Classes="lbl" Text="Size" Margin="6,0,4,0" />
+              <c:NumericStepper Width="56" Minimum="5" Maximum="2000" Increment="5" Value="{Binding LabelScale}" ToolTip.Tip="This label's size, % of its group's size (or drag a corner)" />
+              <TextBlock Classes="lbl" Text="%" Margin="2,0,6,0" />
+              <TextBlock Classes="lbl" Text="Angle" />
+              <c:NumericStepper Width="56" Minimum="-180" Maximum="180" Value="{Binding LabelAngle}" ToolTip.Tip="Turn this straight label, in degrees" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowFlagHeight}" ToolTip.Tip="Height of new flags in map pixels (it follows the last flag you placed or resized). Changes the selected flag too. [ and ] or Alt+Wheel change it">
               <TextBlock Classes="lbl" Text="Height" />

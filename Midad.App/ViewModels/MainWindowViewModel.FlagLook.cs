@@ -51,6 +51,7 @@ public partial class MainWindowViewModel
     partial void OnIsEnglishChanged(bool value)
     {
         RenderAllFlags();
+        RenderAllLabels();
         OnPropertyChanged(nameof(FlagNameText));
         OnPropertyChanged(nameof(FlagNameLabel));
     }
