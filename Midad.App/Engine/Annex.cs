@@ -275,18 +275,24 @@ public static unsafe class Annex
             }
             firstPass = false;
             if (take.Count == 0) break;
-            foreach (var (piece, size, old) in take)
+            foreach (var (piece, size, _) in take)
             {
                 done.Add(piece);
                 PaintEngine.FillMask(layer, piece, nation, 1, erase: false, session);
                 annexed += size;
-                if (!dissolve) continue;
-                var o = clip != null ? SelectionMask.Combine(clip, old, SelectionMode.Intersect) : old;
-                if (o.IsEmpty) continue;
-                gone += o.CountPixels();
-                PaintEngine.FillMask(layer, o, nation, 1, erase: false, session);
             }
         }
+        // The old borders go once every piece has the winner's colour, so a border between two pieces
+        // annexed together (a line across two countries) goes too, junctions included.
+        if (dissolve)
+            foreach (var piece in done)
+            {
+                var old = FindOldBorder(layer, piece, nationArgb, borderArgb);
+                if (clip != null) old = SelectionMask.Combine(clip, old, SelectionMode.Intersect);
+                if (old.IsEmpty) continue;
+                gone += old.CountPixels();
+                PaintEngine.FillMask(layer, old, nation, 1, erase: false, session);
+            }
         return (annexed, gone);
     }
 
@@ -319,6 +325,33 @@ public static unsafe class Annex
         }
         return best;
     }
+
+    /// <summary>Whether any pixel of <paramref name="color"/> (straight ARGB, within a small slack) is left on the layer.</summary>
+    public static bool ColorLeft(TileBuffer layer, uint color)
+    {
+        var found = 0;
+        Parallel.ForEach(layer.Keys(), (key, state) =>
+        {
+            var tile = layer.GetTile(key.tx, key.ty, false);
+            if (tile == null) return;
+            var px = (uint*)tile.GetPixels();
+            for (var i = 0; i < T * T; i++)
+            {
+                var c = px[i];
+                if ((c >> 24) < 200 || !Close(FloodFill.Straight(c), color, NationSlack)) continue;
+                Interlocked.Exchange(ref found, 1);
+                state.Stop();
+                return;
+            }
+        });
+        return found == 1;
+    }
+
+    /// <summary>Straight ARGB of one pixel.</summary>
+    public static uint PixelAt(TileBuffer layer, int x, int y) => FloodFill.Straight(new Reader(layer).Get(x, y));
+
+    /// <summary>Two straight colours are the same nation colour.</summary>
+    public static bool SameNation(uint a, uint b) => Close(a, b, NationSlack);
 
     /// <summary>Colours that cannot be a nation: see-through, Border-Lock colours and the sea.</summary>
     public static bool BadNation(uint c) => (c >> 24) < 200 || BorderLock.IsLocked(c) || Close(c, Sea, NationSlack);

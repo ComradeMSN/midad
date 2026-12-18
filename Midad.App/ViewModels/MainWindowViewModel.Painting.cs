@@ -48,6 +48,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         OnFlagSelectionChanged();
         OnLabelToolChanged();
         FoldColorsForFlags(oldValue?.Kind, newValue.Kind);
+        SmartSelectLayer();
     }
 
     private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);
@@ -58,6 +59,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
     {
         if (IsBusy) return; // a file is being opened or saved
         if (_pin != null) { PinDown(x, y, rightButton); return; }
+        SmartSelectLayer();
         switch (SelectedTool.Kind)
         {
             case ToolKind.Brush when modifiers.HasFlag(KeyModifiers.Control):
