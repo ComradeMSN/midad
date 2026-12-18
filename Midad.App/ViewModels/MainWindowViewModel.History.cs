@@ -58,12 +58,14 @@ public partial class MainWindowViewModel
 
     private void WatchHistory()
     {
-        if (_watchedHistory != null) { _watchedHistory.Changed -= RefreshHistory; _watchedHistory.Changed -= RefreshNations; }
+        if (_watchedHistory != null) { _watchedHistory.Changed -= RefreshHistory; _watchedHistory.Changed -= RefreshNations; _watchedHistory.Changed -= RefreshFlagUpdates; }
         _watchedHistory = Document.History;
         _watchedHistory.Changed += RefreshHistory;
         _watchedHistory.Changed += RefreshNations;
+        _watchedHistory.Changed += RefreshFlagUpdates;
         _nationThumbs.Clear();
         RefreshNations();
+        RefreshFlagUpdates();
         RefreshHistory();
     }
 

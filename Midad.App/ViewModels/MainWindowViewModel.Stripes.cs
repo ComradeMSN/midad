@@ -84,7 +84,7 @@ public partial class MainWindowViewModel
     /// </summary>
     private (TileBuffer Source, LayerNode Target, IUndoCommand? Created)? StripeTarget(LayerNode? reuse = null)
     {
-        if (SelectedLayer is not { Pixels: not null } sel) return null;
+        if (PaintNode is not { Pixels: not null } sel) return null;
         if (sel.Stripes != null || sel.Role == LayerRole.Occupation)
         {
             var map = sel.LinkId is { } id ? Document.AllNodes().FirstOrDefault(x => x.Id == id && x.Pixels != null) : null;

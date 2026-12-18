@@ -859,6 +859,9 @@
                       <TextBox Classes="num" Text="{Binding Name}" IsVisible="{Binding IsEditing}" KeyDown="Rename_KeyDown" LostFocus="Rename_LostFocus" PropertyChanged="Rename_PropertyChanged" />
                     </Panel>
                     <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="4,0">
+                      <Button Classes="flat" Width="20" Height="20" IsVisible="{Binding HasFlagUpdate}" Click="FlagUpdate_Click" ToolTip.Tip="{Binding FlagUpdateTip}">
+                        <Path Classes="icon" Data="{x:Static m:Icons.Update}" Stroke="#E0A84A" StrokeThickness="1.6" />
+                      </Button>
                       <TextBlock Text="{Binding RoleSuffix}" FontSize="10" Foreground="#7A7A7A" VerticalAlignment="Center" />
                       <TextBlock Classes="modetag" Classes.normal="{Binding !HasModeTag}" Classes.folder="{Binding IsEra}" Text="{Binding ModeTag}" FontSize="10" Foreground="{Binding ModeBrush}" VerticalAlignment="Center"
                                  Background="Transparent" Cursor="Hand" DoubleTapped="ModeTag_DoubleTapped"

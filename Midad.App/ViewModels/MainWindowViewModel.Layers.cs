@@ -88,7 +88,7 @@ public partial class MainWindowViewModel
         OnFlagSelectionChanged();
         MarkCurrentNation();
         if (value == null) return;
-        if (value.Pixels is { } px && px != Document.Layer)
+        if ((value.Pixels ?? (value.IsContainer ? FolderPaintTarget(value)?.Pixels : null)) is { } px && px != Document.Layer)
         {
             DropPending(); // a line / live fill stays on the layer it was made on
             Document.Layer = px;
@@ -96,7 +96,9 @@ public partial class MainWindowViewModel
         var era = EraOf(value);
         if (era != null && era != ActiveEra) SetActiveEra(era);
         IsErasView = EraLayers.Contains(Root(value));
-        StatusMessage = value.Pixels == null ? $"Era: {value.Name}" : $"Layer: {value.Name}{value.RoleSuffix}";
+        StatusMessage = value.Pixels != null ? $"Layer: {value.Name}{value.RoleSuffix}"
+            : FolderPaintTarget(value) is { } t ? $"{(value.IsEra ? "Era" : "Folder")}: {value.Name} (painting goes to {t.Name})"
+            : $"{(value.IsEra ? "Era" : "Folder")}: {value.Name}";
     }
 
     private CanvasDocument? _hookedDoc;

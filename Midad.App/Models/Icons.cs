@@ -27,6 +27,8 @@ public static class Icons
     public static Geometry Open { get; } = P("M1.5,13.5 L1.5,2.5 L6,2.5 L7.5,4 L13,4 L13,6.5 M1.5,13.5 L3.5,6.5 L15,6.5 L13,13.5 Z");
     public static Geometry Save { get; } = P("M2.5,2.5 L11.5,2.5 L13.5,4.5 L13.5,13.5 L2.5,13.5 Z M5,2.5 L5,6 L10,6 L10,2.5 M4.5,13.5 L4.5,9.5 L11.5,9.5 L11.5,13.5");
     public static Geometry Undo { get; } = P("M5.5,3 L2.5,6 L5.5,9 M2.5,6 L10,6 C12.5,6 14,7.5 14,9.8 C14,12.1 12.5,13.5 10,13.5 L7,13.5");
+    /// <summary>Circular arrow: update flags to their era's year.</summary>
+    public static Geometry Update { get; } = P("M13,8.5 A5,5 0 1 1 11.2,4.2 M11.6,1.6 L11.6,4.6 L8.6,4.6");
     public static Geometry Redo { get; } = P("M10.5,3 L13.5,6 L10.5,9 M13.5,6 L6,6 C3.5,6 2,7.5 2,9.8 C2,12.1 3.5,13.5 6,13.5 L9,13.5");
     public static Geometry Cut { get; } = P("M4.5,10 A2,2 0 1,1 4.5,14 A2,2 0 1,1 4.5,10 Z M11.5,10 A2,2 0 1,1 11.5,14 A2,2 0 1,1 11.5,10 Z M5.6,10.3 L11,1.5 M10.4,10.3 L5,1.5");
     public static Geometry Copy { get; } = P("M5.5,5.5 L13.5,5.5 L13.5,14.5 L5.5,14.5 Z M10.5,5.5 L10.5,1.5 L2.5,1.5 L2.5,10.5 L5.5,10.5");

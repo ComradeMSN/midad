@@ -86,25 +86,50 @@ public partial class MainWindowViewModel
 
     private bool LayerLocked()
     {
-        if (SelectedLayer is { Pixels: null })
+        var node = SelectedLayer;
+        if (node is { Pixels: null })
         {
-            StatusMessage = "This is an era folder: pick one of its layers to paint on";
-            return true;
+            // per the user: with an era / folder selected, paint goes to its shown map layer
+            if (FolderPaintTarget(node) is not { } target)
+            {
+                StatusMessage = $"\"{node.Name}\" has no shown map layer to paint on";
+                return true;
+            }
+            Document.Layer = target.Pixels!;
+            node = target;
         }
-        if (SelectedLayer is { Labels: not null } lab)
+        if (node is { Labels: not null } lab)
         {
             StatusMessage = $"\"{lab.Name}\" holds labels: edit them with the Text tool (T)";
             return true;
         }
-        if (SelectedLayer is { PlacedFlags: not null } flag)
+        if (node is { PlacedFlags: not null } flag)
         {
             StatusMessage = $"\"{flag.Name}\" holds placed flags: move or resize them with the Flag tool (G)";
             return true;
         }
-        if (SelectedLayer?.IsLocked != true) return false;
-        StatusMessage = $"Layer \"{SelectedLayer.Name}\" is locked";
+        if (node?.IsLocked != true) return false;
+        StatusMessage = $"Layer \"{node.Name}\" is locked";
         return true;
     }
+
+    /// <summary>
+    /// The layer painting goes to when an era or folder is selected (per the user): its top shown
+    /// map layer, looking inside shown sub-folders; null when there is none.
+    /// </summary>
+    public static LayerNode? FolderPaintTarget(LayerNode folder)
+    {
+        foreach (var c in folder.Children)
+        {
+            if (!c.IsVisible) continue;
+            if (c.IsContainer) { if (FolderPaintTarget(c) is { } inner) return inner; continue; }
+            if (c.Pixels != null && c.Role == LayerRole.EraMap && c.PlacedFlags == null && c.Labels == null) return c;
+        }
+        return null;
+    }
+
+    /// <summary>The layer tools work on: the selected layer, or an era's / folder's shown map layer.</summary>
+    public LayerNode? PaintNode => SelectedLayer is { Pixels: null } f ? FolderPaintTarget(f) : SelectedLayer;
 
     private TileDiffCommand? PushEdit(TileEditSession session, string name)
     {

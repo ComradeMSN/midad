@@ -63,6 +63,9 @@ public partial class LayerNode : ObservableObject
     [ObservableProperty] private string _name;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Icon), nameof(IsEra), nameof(IsFolder), nameof(IsContainer), nameof(RoleSuffix), nameof(IconTip), nameof(IsGlow))] private LayerRole _role;
     public bool IsGlow => Role == LayerRole.Glow;
+    /// <summary>A Flags layer whose flags belong to another year than its era's (per the user: a small update button shows).</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasFlagUpdate))] private string? _flagUpdateTip;
+    public bool HasFlagUpdate => FlagUpdateTip != null;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(EyeIcon), nameof(EyeTip), nameof(EyeOpacity))] private bool _isVisible = true;
 
     partial void OnIsVisibleChanged(bool value) { OnPropertyChanged(nameof(ListedInPanel)); NotifyChildrenEyes(); }
@@ -110,7 +113,7 @@ public partial class LayerNode : ObservableObject
     private static readonly string[] GroupColors = ["#E0A030", "#4FB0E0", "#D05AA0", "#60C060", "#B080F0", "#E06050"];
     public IBrush GroupBrush => new SolidColorBrush(Color.Parse(Group == 0 ? "#3D3D3D" : GroupColors[(Group - 1) % GroupColors.Length]));
     public string IconTip => IsContainer
-        ? (IsExpanded ? $"Click to fold this {(IsEra ? "era" : "folder")}" : $"Click to open this {(IsEra ? "era" : "folder")}")
+        ? $"{(IsEra ? "Era" : "Folder")}: open / fold it with the arrow on the left. Painting with it selected goes to its top shown map layer"
         : $"{RoleName} layer: double-click to change its type";
     public string RoleName => Role switch
     {

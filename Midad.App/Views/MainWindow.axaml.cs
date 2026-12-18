@@ -437,6 +437,9 @@ public partial class MainWindow : Window
             }
         }
         items.Add(names);
+        if (MainWindowViewModel.FlagsYear(n.Node) is { } year && vm.FlagUpdateFor(f, year) is { } upd)
+            items.Add(Item($"Update to the {year} flag ({upd.Year})", () => vm.UpdateFlags(n.Node, f),
+                tip: $"This flag was not used in {year}: swap it for the one used then, same place and size"));
         items.Add(new Separator());
         var hex = f.Color is { } c ? $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}" : null;
         items.Add(Item(hex != null ? $"Paint with its colour ({hex})" : "Paint with its colour (none found)", () => vm.UseNationColor(n), hex != null,
@@ -680,6 +683,13 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>The update button on a Flags layer copied into another era: its flags become that year's.</summary>
+    private void FlagUpdate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: LayerNode n } && Vm is { } vm) vm.UpdateFlags(n);
+        e.Handled = true;
+    }
+
     private void ModeTag_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is Control { DataContext: LayerNode n }) Vm?.ToggleMultiply(n);
@@ -693,14 +703,8 @@ public partial class MainWindow : Window
         return list;
     }
 
-    private void LayerIcon_Tapped(object? sender, TappedEventArgs e)
-    {
-        if (sender is Control { DataContext: LayerNode { IsContainer: true } n })
-        {
-            n.IsExpanded = !n.IsExpanded;
-            e.Handled = true;
-        }
-    }
+    // per the user: eras / folders fold only from the arrow on their left, so the icon just selects
+    private void LayerIcon_Tapped(object? sender, TappedEventArgs e) { }
 
     private static readonly (LayerRole Role, string Text)[] TypeChoices =
     [
@@ -789,20 +793,45 @@ public partial class MainWindow : Window
         return null;
     }
 
-    /// <summary>A double-click on the eye or lock must not fold the era (per the user).</summary>
+    /// <summary>
+    /// A double-click anywhere on a row (eye, name, thumbnail, tags ...) never folds its era or folder
+    /// (per the user: only the arrow on the left folds). The row's own double-click actions still run;
+    /// the tree's built-in fold is undone right after.
+    /// </summary>
     private void LayerTree_DoubleTapped(object? sender, TappedEventArgs e)
     {
         for (var v = e.Source as Visual; v != null && v != LayerTree; v = v.GetVisualParent())
-            if (v is ToggleButton { Name: not "PART_ExpandCollapseChevron" }) { e.Handled = true; return; }
+            if (v is ToggleButton { Name: not "PART_ExpandCollapseChevron" }) { e.Handled = true; break; }
+        if (RowAt(e.Source as Visual) is not { DataContext: LayerNode { IsContainer: true } n }) return;
+        var was = n.IsExpanded;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (n.IsExpanded != was) n.IsExpanded = was; }, Avalonia.Threading.DispatcherPriority.Input);
     }
+
+    /// <summary>Within this many px left of a row (its accent bar side) a click selects instead of folding.</summary>
+    private const double SelectStrip = 12;
 
     private void LayerTree_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // per the user: a double-click on a row (name, eye, thumbnail ...) never folds it; the tree folds on the
+        // second press, so its fold is undone right after
+        if (e.ClickCount >= 2 && RowAt(e.Source as Visual) is { DataContext: LayerNode { IsContainer: true } dn })
+        {
+            var was = dn.IsExpanded;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (dn.IsExpanded != was) dn.IsExpanded = was; }, Avalonia.Threading.DispatcherPriority.Input);
+        }
         // The fold area (per the user): everything left of a folder's row, arrow included.
         // Left-click opens / folds it, right-click opens the row's menu.
         if (FoldAreaItem(e.Source as Visual) is { DataContext: LayerNode folder } item)
         {
             var props = e.GetCurrentPoint(LayerTree).Properties;
+            var headerRow = item.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext == folder);
+            // per the user: the strip right next to the blue bar only selects
+            if (props.IsLeftButtonPressed && headerRow != null && e.GetPosition(headerRow).X > -SelectStrip)
+            {
+                if (Vm is { } svm) svm.SelectedLayer = folder;
+                e.Handled = true;
+                return;
+            }
             if (props.IsLeftButtonPressed && folder.IsContainer) { folder.IsExpanded = !folder.IsExpanded; e.Handled = true; return; }
             if (props.IsRightButtonPressed)
             {

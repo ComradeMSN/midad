@@ -9,7 +9,7 @@ using SkiaSharp;
 
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
-var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool();
+var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool() + UpdateTests.Tool();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -743,6 +743,93 @@ static class NationTests
         using var back = DocumentIO.LoadMidad(path);
         var colours = back.AllNodes().Where(n => n.PlacedFlags != null).SelectMany(n => n.PlacedFlags!).Select(f => f.Color).ToList();
         Check(colours.Contains(SKColor.Parse("#C84B3C")) && colours.Contains(SKColor.Parse("#4A6B4E")), "territory colours are saved in the .midad");
+        Directory.Delete(root, true);
+        return fails;
+    }
+}
+
+static class UpdateTests
+{
+    private static int fails;
+    private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+
+    public static int Tool()
+    {
+        fails = 0;
+        var root = Path.Combine(Path.GetTempPath(), "upd-" + Guid.NewGuid().ToString("N")[..6]);
+        var entries = new List<FlagEntry>();
+        void Add(string folder, string file, string name, int year, int w, SKColor c, string tags = "", int? to = null)
+        {
+            Directory.CreateDirectory(Path.Combine(root, "flags", folder));
+            using var bmp = new SKBitmap(w, 200);
+            bmp.Erase(c);
+            using var img = SKImage.FromBitmap(bmp);
+            File.WriteAllBytes(Path.Combine(root, "flags", folder, file), img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+            entries.Add(new FlagEntry { File = folder + "/" + file, Name = name, Year = year, To = to, ShortEn = name, ShortAr = name + " ar", Tags = tags,
+                OfficialEn = name == "Egypt" ? (year == 1922 ? "Kingdom of Egypt" : "Arab Republic of Egypt") : "" });
+        }
+        Add("Egypt", "Egypt_1922.png", "Egypt", 1922, 300, SKColors.Green);
+        Add("Egypt", "Egypt_1984.png", "Egypt", 1984, 300, SKColors.Red);
+        Add("Rhodesia", "Rhodesia_1968.png", "Rhodesia", 1968, 400, SKColors.Blue, "Rhodesia (1965-1979) | Zimbabwe", 1979);
+        Add("Zimbabwe", "Zimbabwe_1980.png", "Zimbabwe", 1980, 400, SKColors.Yellow);
+        Add("USSR", "USSR_1923.png", "USSR", 1923, 400, SKColors.DarkRed, "", 1991);
+        File.WriteAllText(Path.Combine(root, "flags", FlagLibrary.IndexFile), System.Text.Json.JsonSerializer.Serialize(entries));
+        AppSettings.Dir = root;
+        var vm = new MainWindowViewModel();
+        vm.SetLibraryFolder(Path.Combine(root, "flags"));
+        vm.SelectToolByKey("G");
+        vm.FlagHeight = 100;
+        var era = vm.ActiveEra!;
+        era.Name = "1970";
+        FlagRef Place(string file, double x, double y) => vm.PlaceFlag(vm.Library.Entries.First(e => e.File == file), x, y)!;
+        var egypt = Place("Egypt/Egypt_1922.png", 7000, 3000);
+        vm.SetFlagNameKind(egypt, "official");
+        var rhod = Place("Rhodesia/Rhodesia_1968.png", 5000, 4000);
+        var ussr = Place("USSR/USSR_1923.png", 9000, 2000);
+        var layer = egypt.Node;
+        Check(rhod.Node == layer && ussr.Node == layer, "the three flags share the era's Flags layer");
+        vm.RefreshFlagUpdates();
+        Check(!layer.HasFlagUpdate, "1970: Rhodesia's 1968 flag is in use, Egypt 1922 too (no update button)");
+
+        // clone the era and call it 2000
+        vm.CloneEraCommand.Execute(null);
+        var e2000 = vm.ActiveEra!;
+        e2000.Name = "2000";
+        var copy = e2000.Children.First(n => n.PlacedFlags != null);
+        vm.RefreshFlagUpdates();
+        Check(copy.HasFlagUpdate && !layer.HasFlagUpdate, $"the copy in 2000 shows the update button, the 1970 layer does not ({copy.FlagUpdateTip})");
+        Check(copy.FlagUpdateTip!.Contains("1 more has no 2000 flag"), "the tip says USSR has no 2000 flag");
+        var heightBefore = copy.PlacedFlags!.Select(f => f.Rect.Height).ToList();
+        var centres = copy.PlacedFlags!.Select(f => (f.Rect.MidX, f.Rect.MidY)).ToList();
+        var steps = vm.Document.History.Done.Count;
+        var n = vm.UpdateFlags(copy);
+        var flags = copy.PlacedFlags!;
+        Check(n == 2 && vm.Document.History.Done.Count == steps + 1, $"two flags swapped in one undo step ({n})");
+        Check(flags[0].Source == "Egypt/Egypt_1984.png" && flags[0].NameEn == "Arab Republic of Egypt", $"Egypt gets its 1984 flag, still with the official name ({flags[0].NameEn})");
+        Check(flags[1].Source == "Zimbabwe/Zimbabwe_1980.png" && flags[1].NameEn == "Zimbabwe" && flags[1].Year == 1980, "Rhodesia becomes Zimbabwe");
+        Check(flags[2].Source == "USSR/USSR_1923.png", "USSR has no 2000 flag and stays");
+        Check(flags.Select(f => f.Rect.Height).SequenceEqual(heightBefore), "sizes are kept");
+        Check(flags.Select(f => (f.Rect.MidX, f.Rect.MidY)).Zip(centres).All(p => Math.Abs(p.First.MidX - p.Second.MidX) <= 1 && Math.Abs(p.First.MidY - p.Second.MidY) <= 1), "places are kept");
+        Check(PaintEngine.Sample(copy.Pixels!, 7000, 3000).Red > 200 && PaintEngine.Sample(copy.Pixels!, 7000, 3000).Green < 50, "the map shows the new picture");
+        Check(layer.PlacedFlags![0].Source == "Egypt/Egypt_1922.png", "the 1970 layer is untouched");
+        Check(!copy.HasFlagUpdate, "the button goes away");
+        vm.UndoCommand.Execute(null);
+        Check(copy.PlacedFlags![0].Source == "Egypt/Egypt_1922.png" && copy.HasFlagUpdate, "undo brings the old flags and the button back");
+        vm.RedoCommand.Execute(null);
+        Check(copy.PlacedFlags![1].NameEn == "Zimbabwe", "redo swaps them again");
+
+        // painting with the era folder selected goes to its shown map layer
+        vm.SelectedLayer = e2000;
+        var map = e2000.Children.First(c => c.Role == LayerRole.EraMap && c.Pixels != null);
+        Check(vm.Document.Layer == map.Pixels, "selecting an era aims the tools at its map layer");
+        vm.SelectToolByKey("B");
+        var before = PaintEngine.Sample(map.Pixels!, 3000, 3000);
+        vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerDrag(3010, 3000); vm.PointerUp();
+        var after = PaintEngine.Sample(map.Pixels!, 3000, 3000);
+        Check(after != before && vm.SelectedLayer == e2000, $"the brush paints the era's map layer ({before} to {after})");
+        map.IsVisible = false;
+        vm.PointerDown(3500, 3500, false, KeyModifiers.None); vm.PointerUp();
+        Check(vm.StatusMessage.Contains("no shown map layer") || e2000.Children.Any(c => c != map && c.Role == LayerRole.EraMap && c.IsVisible), $"no shown map layer: painting is refused ({vm.StatusMessage})");
         Directory.Delete(root, true);
         return fails;
     }

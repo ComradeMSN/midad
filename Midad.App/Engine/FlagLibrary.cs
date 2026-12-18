@@ -106,7 +106,7 @@ public sealed class FlagLibrary
     private Dictionary<string, int[]>? _starts;
     /// <summary>Start years per country, sorted (rebuilt after the list changes).</summary>
     // forms of a flag (state flag, civil flag, vertical) do not end the main flag
-    private static bool IsForm(FlagEntry e) => e.Source != null && WikiFlags.IsVariant(e.Source);
+    public static bool IsForm(FlagEntry e) => e.Source != null && WikiFlags.IsVariant(e.Source);
 
     private Dictionary<string, int[]> Starts => _starts ??= Entries.Where(e => e.Year != null && !IsForm(e)).GroupBy(e => e.CountryKey)
         .ToDictionary(g => g.Key, g => g.Select(e => e.Year!.Value).Distinct().OrderBy(y => y).ToArray());
