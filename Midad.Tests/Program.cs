@@ -1058,6 +1058,42 @@ static class AnnexTests
         Check(px(500, 550) == A, "the old A | E border along the slice is gone");
         Console.WriteLine($"dbg {px(600,400)} {px(600,396)} {px(600,404)} {px(600,395)} {px(600,405)} {px(652,400)} {px(640,400)}");
         Check(px(600, 400) == A, "the border between the slice and B (annexed to A before) goes too");
+        // a new border across two countries to the coast: the strip above it joins the winner in both
+        {
+            var mm = new TileBuffer(1000, 600);
+            Fill(mm, SKRectI.Create(0, 0, 1000, 600), Sea);
+            Fill(mm, SKRectI.Create(47, 47, 906, 506), SKColors.Black);
+            Fill(mm, SKRectI.Create(50, 50, 900, 500), C);
+            Fill(mm, SKRectI.Create(50, 50, 300, 500), A);    // winner
+            Fill(mm, SKRectI.Create(650, 50, 300, 500), E);   // Y
+            Fill(mm, SKRectI.Create(346, 50, 9, 500), SKColors.Black);
+            Fill(mm, SKRectI.Create(646, 50, 9, 500), SKColors.Black);
+            var sess = new TileEditSession(mm);
+            var line = new SelectionMask(1000, 600);
+            for (var y = 216; y <= 224; y++) { line.SetSpan(355, 645, y); line.SetSpan(655, 949, y); }
+            PaintEngine.FillMask(mm, line, SKColors.Black, 1, false, sess);
+            var (got, _) = Annex.FinishBrush(mm, line, A, SKColors.Black, true, sess);
+            var q = (int x, int y) => PaintEngine.Sample(mm, x, y);
+            Check(q(500, 120) == A && q(800, 120) == A, $"strip above the line joins in both countries ({q(500, 120)} {q(800, 120)})");
+            Check(q(500, 400) == C && q(800, 400) == E, "below the line both keep their colour");
+            Check(q(650, 120) == A && q(650, 400) == SKColors.Black, "their old border goes above the line only");
+            // a line that cuts nothing off takes nothing
+            var mm2 = new TileBuffer(1000, 600); Draw(mm2);
+            var line2 = new SelectionMask(1000, 600);
+            for (var y = 246; y <= 254; y++) line2.SetSpan(505, 600, y);
+            PaintEngine.FillMask(mm2, line2, SKColors.Black, 1, false, new TileEditSession(mm2));
+            var (got2, _) = Annex.FinishBrush(mm2, line2, A, SKColors.Black, true, new TileEditSession(mm2));
+            Check(got2 == 0 && PaintEngine.Sample(mm2, 650, 300) == B, "a dangling line from the winner takes nothing");
+            // a selection limits what is annexed
+            var mm3 = new TileBuffer(1200, 800); Draw(mm3);
+            var line3 = new SelectionMask(1200, 800);
+            for (var y = 296; y <= 304; y++) line3.SetSpan(505, 795, y);
+            PaintEngine.FillMask(mm3, line3, SKColors.Black, 1, false, new TileEditSession(mm3));
+            var clip = new SelectionMask(1200, 800);
+            for (var y = 0; y < 800; y++) clip.SetSpan(0, 600, y);
+            Annex.FinishBrush(mm3, line3, A, SKColors.Black, true, new TileEditSession(mm3), 0, clip);
+            Check(PaintEngine.Sample(mm3, 550, 200) == A && PaintEngine.Sample(mm3, 700, 200) == B, "only inside the selection");
+        }
         // speed: a big country with a long border (12000 x 6000 map, 9 px borders)
         var big = new TileBuffer(12000, 6000);
         Fill(big, SKRectI.Create(0, 0, 12000, 6000), Sea);
@@ -1137,6 +1173,41 @@ static class AnnexTests
         Draw(layer);
         vm.PointerDown(650, 200, false, KeyModifiers.None); vm.PointerDrag(700, 250); vm.PointerUp();
         Check(px(660, 220) == B && vm.StatusMessage.Contains("Nothing was cut off"), "a line that cuts nothing off annexes nothing");
+        // EDGE CASES
+        // 1. a border that stops a few pixels short of the coast is carried on to it
+        Draw(layer);
+        vm.PointerDown(450, 500, false, KeyModifiers.None); vm.PointerDrag(600, 500); vm.PointerDrag(600, 690); vm.PointerUp();
+        Check(px(550, 600) == A && px(700, 600) == E, $"gap to the coast closed: the part is annexed ({px(550, 600)}, {vm.StatusMessage})");
+        Check(px(600, 697) == SKColors.Black, "the new border reaches the coast");
+        // 2. slightly uneven country colours (Tolerance, as the bucket's)
+        Draw(layer);
+        for (var y = 405; y < 700; y += 2) Fill(layer, SKRectI.Create(505, y, 291, 1), new SKColor(0xC9, 0x4B, 0x3C));
+        vm.Tolerance = 10;
+        vm.PointerDown(600, 395, false, KeyModifiers.None); vm.PointerDrag(600, 705); vm.PointerUp();
+        Check(px(550, 550) == A && px(550, 551) == A, $"uneven colour: the whole part is annexed, not every other row ({px(550, 550)} {px(550, 551)})");
+        Check(px(700, 550) != A, "the rest stays");
+        vm.Tolerance = 0;
+        // 3. wrong colours are refused with a hint, nothing changes
+        Draw(layer);
+        var before = vm.Document.History.Done.Count;
+        vm.SecondaryColor = Avalonia.Media.Colors.Black;
+        vm.PointerDown(450, 200, false, KeyModifiers.None); vm.PointerDrag(600, 200); vm.PointerUp();
+        Check(vm.Document.History.Done.Count == before && px(550, 200) == B && vm.StatusMessage.Contains("Secondary"), $"Secondary = a border colour: refused ({vm.StatusMessage})");
+        vm.SecondaryColor = Avalonia.Media.Color.FromArgb(255, A.Red, A.Green, A.Blue);
+        vm.PrimaryColor = vm.SecondaryColor;
+        vm.PointerDown(450, 200, false, KeyModifiers.None); vm.PointerDrag(600, 200); vm.PointerUp();
+        Check(vm.Document.History.Done.Count == before && vm.StatusMessage.Contains("Primary"), "Primary = Secondary: refused");
+        vm.PrimaryColor = Avalonia.Media.Colors.Black;
+        // 4. bucket click on a border or the sea is refused
+        vm.SelectToolByKey("F"); vm.PatternIndex = 2;
+        vm.PointerDown(500, 250, false, KeyModifiers.None); vm.PointerUp();
+        for (var i = 0; i < 100 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        Check(vm.Document.History.Done.Count == before && px(500, 250) == SKColors.Black && vm.StatusMessage.Contains("click inside"), $"bucket on a border: refused ({vm.StatusMessage})");
+        vm.PointerDown(20, 20, false, KeyModifiers.None); vm.PointerUp();
+        for (var i = 0; i < 100 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        Check(vm.Document.History.Done.Count == before && px(20, 20) == Sea, "bucket on the sea: refused");
+        vm.SelectToolByKey("B"); vm.PatternIndex = 2;
+
         if (Environment.GetEnvironmentVariable("ANNEX_PNG") is { } outDir)
         {
             void Save(TileBuffer b, string name)

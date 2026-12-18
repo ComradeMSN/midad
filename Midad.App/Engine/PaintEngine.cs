@@ -31,8 +31,17 @@ public sealed class Stroke
         _lockActive = settings.BorderLock && (settings.Erase || !IsLocked(settings.Color.Red, settings.Color.Green, settings.Color.Blue, 255));
         _lastX = x;
         _lastY = y;
+        StartX = x;
+        StartY = y;
         Stamp(x, y);
     }
+
+    /// <summary>Where the stroke began and where it is now (the Annex brush extends its ends to the nearest border).</summary>
+    public double StartX { get; }
+    public double StartY { get; }
+    public double LastX => _lastX;
+    public double LastY => _lastY;
+    public StrokeSettings Settings => _s;
 
     public void LineTo(double x, double y)
     {

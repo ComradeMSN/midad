@@ -215,6 +215,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         {
             // Annex brush (per the user): draw the new border (Primary colour, brush size = its thickness)
             // from the winner (Secondary colour) across the land it takes; the cut-off land joins it on release
+            if (AnnexColorProblem(brush: true) is { } problem) { _session = null; AfterEdit(problem); return; }
             _annexStroke = true;
             _strokeName = "Annex";
             settings = settings with { Color = ToSk(PrimaryColor), Opacity = 1, HardEdge = true, BorderLock = false,
