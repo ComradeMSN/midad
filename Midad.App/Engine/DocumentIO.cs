@@ -93,9 +93,13 @@ public static class DocumentIO
 
     // ---------------- PNG export ----------------
 
-    /// <summary>Writes the composited map (background + visible layers) as a PNG, 512 rows at a time.</summary>
-    public static void ExportPng(CanvasDocument doc, string path, IProgress<double>? progress = null)
+    /// <summary>
+    /// Writes the composited map (background + visible layers, never reference layers) as a PNG, 512 rows at a time.
+    /// <paramref name="stack"/> replaces the layers shown now (batch export draws one era in one language).
+    /// </summary>
+    public static void ExportPng(CanvasDocument doc, string path, IProgress<double>? progress = null, RenderLayer[]? stack = null)
     {
+        stack ??= doc.ExportStack();
         int w = doc.Width, h = doc.Height;
         var opaque = doc.Background.Alpha == 255;
         var channels = opaque ? 3 : 4;
@@ -117,7 +121,6 @@ public static class DocumentIO
             {
                 var line = new byte[1 + w * channels];
                 var sampling = new SKSamplingOptions(SKFilterMode.Nearest);
-                var stack = doc.Stack;
                 for (var y0 = 0; y0 < h; y0 += T)
                 {
                     var ty = y0 / T;

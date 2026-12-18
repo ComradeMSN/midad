@@ -145,6 +145,7 @@
             <MenuItem Header="Save As..." InputGesture="Ctrl+Shift+S" Click="SaveAs_Click" />
             <Separator />
             <MenuItem Header="Export PNG..." InputGesture="Ctrl+Shift+E" Click="Export_Click" />
+            <MenuItem Header="Batch Export Eras x Languages..." InputGesture="Ctrl+Alt+Shift+E" Click="BatchExport_Click" />
             <Separator />
             <MenuItem Header="Exit" Click="Exit_Click" />
           </MenuItem>
@@ -194,7 +195,7 @@
           </MenuItem>
           <MenuItem Header="E_xport">
             <MenuItem Header="Export PNG..." InputGesture="Ctrl+Shift+E" Click="Export_Click" />
-            <MenuItem Header="Batch Export Eras x Languages..." Command="{Binding NotYetCommand}" CommandParameter="Batch export (Phase 4)" />
+            <MenuItem Header="Batch Export Eras x Languages..." InputGesture="Ctrl+Alt+Shift+E" Click="BatchExport_Click" />
           </MenuItem>
         </Menu>
       </DockPanel>

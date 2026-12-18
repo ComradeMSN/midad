@@ -18,18 +18,21 @@ public partial class MainWindowViewModel
         var sw = System.Diagnostics.Stopwatch.StartNew();
         return new(f =>
         {
-            if (!IsBusy) return;
-            var text = $"{verb}... {f:P0}";
-            var secs = sw.Elapsed.TotalSeconds;
-            if (f > 0.03 && secs > 1)
-            {
-                var left = TimeSpan.FromSeconds(secs / f * (1 - f));
-                text += left.TotalSeconds < 60 ? $"   Estimated time: {Math.Max(1, Math.Round(left.TotalSeconds))} s left"
-                                               : $"   Estimated time: {(int)left.TotalMinutes} min {left.Seconds} s left";
-            }
-            else text += "   Estimated time: working it out...";
-            StatusMessage = text;
+            if (IsBusy) StatusMessage = ProgressText(verb, f, sw.Elapsed.TotalSeconds);
         });
+    }
+
+    private static string ProgressText(string verb, double f, double secs)
+    {
+        var text = $"{verb}... {f:P0}";
+        if (f > 0.03 && secs > 1)
+        {
+            var left = TimeSpan.FromSeconds(secs / f * (1 - f));
+            text += left.TotalSeconds < 60 ? $"   Estimated time: {Math.Max(1, Math.Round(left.TotalSeconds))} s left"
+                                           : $"   Estimated time: {(int)left.TotalMinutes} min {left.Seconds} s left";
+        }
+        else text += "   Estimated time: working it out...";
+        return text;
     }
 
     public async Task OpenAsync(string path)

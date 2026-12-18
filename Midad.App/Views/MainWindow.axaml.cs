@@ -117,6 +117,7 @@ public partial class MainWindow : Window
                 case Key.S when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.StretchToMapCommand.Execute(null); e.Handled = true; break;
                 case Key.S when shift: _ = SaveFileAs(); e.Handled = true; break;
                 case Key.S: _ = SaveFile(); e.Handled = true; break;
+                case Key.E when shift && e.KeyModifiers.HasFlag(KeyModifiers.Alt): _ = BatchExport(); e.Handled = true; break;
                 case Key.E when shift: _ = ExportFile(); e.Handled = true; break;
                 case Key.N when shift: vm.NewLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
@@ -240,6 +241,16 @@ public partial class MainWindow : Window
             FileTypeChoices = [PngType],
         });
         if (file?.TryGetLocalPath() is { } path) await vm.ExportPngAsync(path);
+    }
+
+    private void BatchExport_Click(object? sender, RoutedEventArgs e) => _ = BatchExport();
+
+    /// <summary>Tick eras and ENG / AR, pick a folder: one PNG per era and language (1939_ENG.png, 1939_AR.png, ...).</summary>
+    private async Task BatchExport()
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        var dlg = vm.NewBatchExport();
+        if (await new BatchExportWindow(dlg).AskAsync(this)) await vm.BatchExportAsync(dlg);
     }
 
     private void Exit_Click(object? sender, RoutedEventArgs e) => Close();

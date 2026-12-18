@@ -131,15 +131,19 @@ public sealed class CanvasDocument : IDisposable
         _ => 1,
     };
 
-    /// <summary>Raster layers in drawing order (bottom first), with their effective opacity; hidden ones included.</summary>
-    public List<(LayerNode Node, double Opacity, bool Visible)> DrawOrder()
+    /// <summary>
+    /// Raster layers in drawing order (bottom first), with their effective opacity; hidden ones included.
+    /// With <paramref name="soloEra"/> (batch export) that era is drawn as if it were the only era shown.
+    /// </summary>
+    public List<(LayerNode Node, double Opacity, bool Visible)> DrawOrder(LayerNode? soloEra = null)
     {
         var result = new List<(LayerNode, double, bool)>();
         var shown = new Dictionary<string, bool>();
         void Add(LayerNode n, double parentOpacity, bool parentVisible)
         {
             var op = parentOpacity * n.Opacity / 100.0;
-            var vis = parentVisible && n.IsVisible;
+            var self = soloEra != null && n.IsEra && Eras.Contains(n) ? n == soloEra : n.IsVisible;
+            var vis = parentVisible && self;
             shown[n.Id] = vis;
             if (n.Pixels != null) result.Add((n, op, vis));
             for (var i = n.Children.Count - 1; i >= 0; i--) Add(n.Children[i], op, vis);
@@ -154,6 +158,12 @@ public sealed class CanvasDocument : IDisposable
         // Fixed order of layer types (per the user), bottom to top; the panel order counts within a type.
         return result.Select((l, i) => (l, i)).OrderBy(x => RoleRank(x.l.Item1.Role)).ThenBy(x => x.i).Select(x => x.l).ToList();
     }
+
+    /// <summary>What a PNG export draws: the layers shown now, without reference layers (never exported).</summary>
+    public RenderLayer[] ExportStack() =>
+        DrawOrder().Where(l => l.Visible && l.Opacity > 0 && l.Node.Role != LayerRole.Reference)
+            .Select(l => new RenderLayer(l.Node.Pixels!, (byte)Math.Clamp(Math.Round(l.Opacity * 255), 0, 255), LayerBlend.ToSkia(l.Node.BlendMode), l.Node.Stripes))
+            .ToArray();
 
     /// <summary>What gets drawn, bottom first. Rebuilt on the UI thread; readers just take the array.</summary>
     public RenderLayer[] Stack { get; private set; } = [];
