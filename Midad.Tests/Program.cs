@@ -1272,6 +1272,24 @@ static class AnnexTests
         vm.SelectToolByKey("B"); vm.PatternIndex = 2;
         Draw(layer);
 
+        // tool keys (per the user): the same key again cycles the mode, each tool remembers its own
+        vm.SelectToolByKey("K");
+        vm.SelectToolByKey("B");
+        var bp = vm.PatternIndex;
+        vm.SelectToolByKey("B"); var b1 = vm.PatternIndex;
+        vm.SelectToolByKey("B"); var b2 = vm.PatternIndex;
+        vm.SelectToolByKey("F"); var f0 = vm.PatternIndex;
+        vm.SelectToolByKey("K"); vm.SelectToolByKey("B"); var bBack = vm.PatternIndex;
+        vm.SelectToolByKey("B"); var bWrap = vm.PatternIndex;
+        Check(b1 == (bp + 1) % 3 && b2 == (bp + 2) % 3 && bBack == b2 && bWrap == bp && vm.SelectedTool.Kind == ToolKind.Brush,
+            $"B again cycles Solid / Occupation / Annex, and the Brush remembers its mode ({bp} {b1} {b2} back {bBack} wrap {bWrap})");
+        vm.SelectToolByKey("W"); vm.SelectToolByKey("W"); var w1 = vm.SelModeIndex;
+        vm.SelectToolByKey("S"); var s0 = vm.SelModeIndex;
+        vm.SelectToolByKey("W");
+        Check(w1 == 1 && s0 == 0 && vm.SelModeIndex == 1, $"W again: Add; the Wand keeps its own mode after the Lasso ({w1} {s0} {vm.SelModeIndex})");
+        vm.SelModeIndex = 0;
+        vm.SelectToolByKey("B"); vm.PatternIndex = 2;
+
         // right click (per the user): the border in Secondary, the winner in Primary
         Draw(layer);
         (vm.PrimaryColor, vm.SecondaryColor) = (vm.SecondaryColor, vm.PrimaryColor);

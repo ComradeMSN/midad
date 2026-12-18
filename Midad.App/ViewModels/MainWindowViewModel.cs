@@ -168,9 +168,10 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         // Paint.NET: M again switches between moving pixels and moving the selection outline.
         if (key == "M" && SelectedTool.Kind == ToolKind.Move) { DropPending(); MoveModeIndex = MoveModeIndex == 0 ? 1 : 0; return; }
+        // per the user: the key of the tool already chosen cycles its mode; each tool remembers its own
+        if (SelectedTool.Key == key && CycleToolMode()) return;
         var t = Tools.FirstOrDefault(x => x.Key == key);
         if (t != null) SelectedTool = t;
-        if (key == "M") MoveModeIndex = 0;
     }
 
     public void NudgeSize(int dir)
