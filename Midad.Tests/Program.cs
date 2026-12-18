@@ -10,7 +10,7 @@ using SkiaSharp;
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
 var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool()
-    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool();
+    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool() + AnnexTests.Whole();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -341,7 +341,7 @@ static class FlagTests
         vm.SelectToolByKey("B");
         Check(vm.ColorsExpanded, "colours come back after the Flag tool");
         vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerUp();
-        Check(vm.StatusMessage.Contains("placed flag"), $"painting a flag layer is refused: {vm.StatusMessage}");
+        Check(vm.SelectedLayer != n2.Node ? vm.SelectedLayer?.PlacedFlags == null : vm.StatusMessage.Contains("placed flag"), $"the brush on a flag layer goes to the map layer, or is refused: {vm.SelectedLayer?.Name}, {vm.StatusMessage}");
         Check(vm.Overlay?.Frame == null, "handles hidden with another tool");
         // drag from the library and drop on the map
         vm.SelectToolByKey("G");
@@ -563,7 +563,7 @@ static class LabelTests
         vm.SelectedLayer = layer;
         vm.SelectToolByKey("B");
         vm.PointerDown(10, 10, false, KeyModifiers.None); vm.PointerUp();
-        Check(vm.StatusMessage.Contains("labels"), $"brush refused on the Labels layer: {vm.StatusMessage}");
+        Check(vm.SelectedLayer != layer ? vm.SelectedLayer?.Labels == null : vm.StatusMessage.Contains("labels"), $"the brush on the Labels layer goes to the map layer, or is refused: {vm.SelectedLayer?.Name}, {vm.StatusMessage}");
         Directory.Delete(AppSettings.Dir, true);
         return fails;
     }
@@ -993,8 +993,9 @@ static class UpdateTests
         var before = PaintEngine.Sample(map.Pixels!, 3000, 3000);
         vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerDrag(3010, 3000); vm.PointerUp();
         var after = PaintEngine.Sample(map.Pixels!, 3000, 3000);
-        Check(after != before && vm.SelectedLayer == e2000, $"the brush paints the era's map layer ({before} to {after})");
+        Check(after != before && vm.SelectedLayer == map, $"the brush paints the era's map layer and selects it ({before} to {after})");
         map.IsVisible = false;
+        vm.SelectedLayer = e2000;
         vm.PointerDown(3500, 3500, false, KeyModifiers.None); vm.PointerUp();
         Check(vm.StatusMessage.Contains("no shown map layer") || e2000.Children.Any(c => c != map && c.Role == LayerRole.EraMap && c.IsVisible), $"no shown map layer: painting is refused ({vm.StatusMessage})");
         Directory.Delete(root, true);
@@ -1094,6 +1095,34 @@ static class AnnexTests
             Annex.FinishBrush(mm3, line3, A, SKColors.Black, true, new TileEditSession(mm3), 0, clip);
             Check(PaintEngine.Sample(mm3, 550, 200) == A && PaintEngine.Sample(mm3, 700, 200) == B, "only inside the selection");
         }
+        // the user's case: a line from the winner across T, over the T | C border, through C and back to the winner;
+        // the old T | C border between the two annexed pieces goes, junction included
+        {
+            var T = SKColor.Parse("#ABA194");
+            var mm = new TileBuffer(1200, 800);
+            Fill(mm, SKRectI.Create(0, 0, 1200, 800), T);
+            Fill(mm, SKRectI.Create(0, 300, 600, 500), A);
+            Fill(mm, SKRectI.Create(600, 300, 600, 500), C);
+            Fill(mm, SKRectI.Create(0, 290, 1200, 19), SKColors.Black);   // 19 px borders like the user's
+            Fill(mm, SKRectI.Create(591, 300, 19, 500), SKColors.Black);
+            var sess = new TileEditSession(mm);
+            var st = new Stroke(mm, new StrokeSettings(19, false, 1, true, false, SKColors.Black, false, null,
+                Annex.BrushSkips(0xFF000000u, Annex.Argb(A))), sess, 400, 320);
+            st.LineTo(400, 200); st.LineTo(750, 200); st.LineTo(750, 450); st.LineTo(560, 450);
+            var (got, gone) = Annex.FinishBrush(mm, st.PaintedMask(), A, SKColors.Black, true, sess);
+            var q = (int x, int y) => PaintEngine.Sample(mm, x, y);
+            Check(q(550, 250) == A && q(680, 380) == A, $"both pieces annexed ({q(550, 250)} {q(680, 380)})");
+            Check(q(680, 299) == A && q(700, 295) == A, $"old T | C border between the two pieces is gone ({q(680, 299)} {q(700, 295)})");
+            Check(q(600, 299) == A && q(600, 330) == A, $"the old junction is gone ({q(600, 299)} {q(600, 330)})");
+            Check(q(300, 299) == SKColors.Black && q(900, 299) == SKColors.Black && q(600, 600) == SKColors.Black, "borders outside the line stay");
+            if (Environment.GetEnvironmentVariable("ANNEX_PNG") is { } dir)
+            {
+                using var bmp = new SKBitmap(1200, 800);
+                for (var y = 0; y < 800; y++) for (var x = 0; x < 1200; x++) bmp.SetPixel(x, y, q(x, y));
+                using var img = SKImage.FromBitmap(bmp);
+                File.WriteAllBytes(Path.Combine(dir, "user_case.png"), img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+            }
+        }
         // speed: a big country with a long border (12000 x 6000 map, 9 px borders)
         var big = new TileBuffer(12000, 6000);
         Fill(big, SKRectI.Create(0, 0, 12000, 6000), Sea);
@@ -1106,6 +1135,66 @@ static class AnnexTests
         var bigOld = Annex.FindOldBorder(big, bigPiece, Annex.Argb(A), 0xFF000000u);
         Console.WriteLine($"     big annex: {bigPiece.CountPixels():N0} px, old border {bigOld.CountPixels():N0} px in {sw.ElapsedMilliseconds} ms");
         Check(bigOld.CountPixels() > 9 * 2700 && sw.ElapsedMilliseconds < 5000, "a big annex is quick enough");
+        return fails;
+    }
+
+    /// <summary>Annexing a whole country removes its flag (one undo step); smart layer selection.</summary>
+    public static int Whole()
+    {
+        fails = 0;
+        var root = Path.Combine(Path.GetTempPath(), "annexvm-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(root);
+        AppSettings.Dir = root;
+        var doc = new CanvasDocument(1200, 800) { Background = SKColors.White };
+        var era = new LayerNode("1938", LayerRole.EraFolder, Avalonia.Media.Colors.Transparent);
+        var map = new LayerNode("Political", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
+        Draw(map.Pixels);
+        Fill(map.Pixels, SKRectI.Create(1100, 50, 60, 40), B); // an island of B elsewhere
+        using var bmp = new SKBitmap(60, 40); bmp.Erase(SKColors.Red);
+        using var img = SKImage.FromBitmap(bmp);
+        var pic = new FlagPicture(img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+        var flags = new LayerNode("Flags", LayerRole.Flags, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer(),
+            PlacedFlags = [new PlacedFlag(pic) { Rect = SKRectI.Create(250, 400, 60, 40), NameEn = "Germany", Color = A },
+                           new PlacedFlag(pic) { Rect = SKRectI.Create(620, 230, 60, 40), NameEn = "Austria" }] };
+        era.Children.Add(flags);
+        era.Children.Add(map);
+        doc.Eras.Add(era);
+        doc.Layer = map.Pixels;
+        doc.RebuildStack();
+        var file = Path.Combine(root, "t.midad");
+        DocumentIO.SaveMidad(doc, file);
+        var vm = new MainWindowViewModel();
+        void Wait(Task t) { using var cts = new CancellationTokenSource(); t.ContinueWith(_ => cts.Cancel()); Avalonia.Threading.Dispatcher.UIThread.MainLoop(cts.Token); }
+        void Settle() { for (var i = 0; i < 400; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); if (!vm.IsBusy && i > 5) break; } }
+        Wait(vm.OpenAsync(file));
+        var e = vm.EraLayers[0];
+        var m = e.Children.First(c => c.Role == LayerRole.EraMap);
+        var fl = e.Children.First(c => c.PlacedFlags != null);
+
+        // smart layer selection: era selected, a map tool chosen = its map layer selected
+        vm.SelectToolByKey("G");
+        vm.SelectedLayer = e;
+        vm.SelectToolByKey("F");
+        Check(vm.SelectedLayer == m, $"Bucket chosen with the era selected: its map layer is selected ({vm.SelectedLayer?.Name})");
+        vm.SelectedLayer = fl;
+        vm.PatternIndex = 2;
+        vm.SecondaryColor = Avalonia.Media.Color.FromArgb(255, A.Red, A.Green, A.Blue);
+        vm.PrimaryColor = Avalonia.Media.Colors.Black;
+        // a contiguous click leaves B's island: the flag stays
+        var steps = vm.Document.History.Done.Count;
+        vm.PointerDown(650, 300, false, KeyModifiers.None); vm.PointerUp(); Settle();
+        Check(vm.SelectedLayer == m, "clicking with the bucket while the Flags layer is selected works on the map layer");
+        Check(PaintEngine.Sample(m.Pixels!, 650, 300) == A && fl.PlacedFlags!.Count == 2, $"part of B annexed, an island of B is left: its flag stays ({fl.PlacedFlags!.Count})");
+        vm.EnterPressed();
+        vm.Document.History.Undo();
+        // Shift+click: every area of B, the country is gone, so is its flag (Austria had no remembered colour: read under it)
+        vm.PointerDown(650, 300, false, KeyModifiers.Shift); vm.PointerUp(); Settle();
+        Check(PaintEngine.Sample(m.Pixels!, 1120, 70) == A, "Shift+click annexes the island too");
+        Check(fl.PlacedFlags!.Count == 1 && fl.PlacedFlags[0].NameEn == "Germany", $"Austria's flag removed, Germany's stays ({string.Join(",", fl.PlacedFlags.Select(f => f.NameEn))})");
+        Check(vm.Document.History.Done.Count == steps + 1 && vm.StatusMessage.Contains("Austria"), $"one undo step, status names the flag ({vm.StatusMessage})");
+        vm.EnterPressed();
+        vm.Document.History.Undo();
+        Check(fl.PlacedFlags!.Count == 2 && PaintEngine.Sample(m.Pixels!, 650, 300) == B, "Ctrl+Z brings the country and its flag back");
         return fails;
     }
 

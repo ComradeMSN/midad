@@ -128,6 +128,28 @@ public partial class MainWindowViewModel
         return null;
     }
 
+    private static bool IsMapTool(ToolKind k) => k is ToolKind.Brush or ToolKind.Eraser or ToolKind.Bucket or ToolKind.Wand
+        or ToolKind.Lasso or ToolKind.Picker or ToolKind.Line or ToolKind.Move;
+
+    /// <summary>
+    /// Smart layer selection (per the user): a map tool used (or chosen) while an era, a folder, a Flags or a Labels
+    /// layer is selected selects the map layer it should work on: the folder's shown map layer, or the one of the
+    /// selected layer's era (the active era when nothing is selected).
+    /// </summary>
+    private void SmartSelectLayer()
+    {
+        if (!IsMapTool(SelectedTool.Kind)) return;
+        var node = SelectedLayer;
+        if (node is { Pixels: not null, PlacedFlags: null, Labels: null }) return; // already a paintable layer
+        LayerNode? target = node switch
+        {
+            null => ActiveEra is { } a ? FolderPaintTarget(a) : null,
+            { Pixels: null } folder => FolderPaintTarget(folder),
+            _ => (node.Parent is { } p ? FolderPaintTarget(p) : null) ?? (EraOf(node) is { } e ? FolderPaintTarget(e) : null),
+        };
+        if (target != null && target != node) SelectedLayer = target;
+    }
+
     /// <summary>The layer tools work on: the selected layer, or an era's / folder's shown map layer.</summary>
     public LayerNode? PaintNode => SelectedLayer is { Pixels: null } f ? FolderPaintTarget(f) : SelectedLayer;
 

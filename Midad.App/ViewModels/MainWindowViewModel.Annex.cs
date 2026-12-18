@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Midad.Engine;
 using Midad.Models;
+using SkiaSharp;
 
 namespace Midad.ViewModels;
 
@@ -71,11 +72,23 @@ public partial class MainWindowViewModel
         if (Annex.BadStart(layer, px, py, border)) { AfterEdit("Annex: click inside the country being annexed (not on a border or the sea)"); return; }
         StatusMessage = "Annexing...";
         var sw = Stopwatch.StartNew();
-        var (session, dissolved) = await Task.Run(() =>
+        var loser = Annex.PixelAt(layer, px, py);
+        // the loser's flags in this layer's era: by their remembered colour, or the colour under them now
+        var node = Document.AllNodes().FirstOrDefault(n => n.Pixels == layer);
+        var era = node != null ? EraOf(node) : null;
+        var loserFlags = new List<(LayerNode layer, PlacedFlag flag)>();
+        foreach (var fl in (era != null ? Document.AllNodes().Where(n => EraOf(n) == era) : GlobalLayers).Where(n => n.PlacedFlags != null && n.Pixels != null))
+            foreach (var f in fl.PlacedFlags!)
+            {
+                var c = f.Color is { } k ? Annex.Argb(k)
+                    : Annex.PixelAt(layer, Math.Clamp(f.Rect.MidX, 0, DocWidth - 1), Math.Clamp(f.Rect.MidY, 0, DocHeight - 1));
+                if (Annex.SameNation(c, loser)) loserFlags.Add((fl, f));
+            }
+        var (session, dissolved, gone) = await Task.Run(() =>
         {
             var region = FloodFill.Find(layer, px, py, tol, !global, gap, lockB);
             if (clip != null) region = SelectionMask.Combine(clip, region, SelectionMode.Intersect);
-            if (region.IsEmpty) return ((TileEditSession?)null, 0L);
+            if (region.IsEmpty) return ((TileEditSession?)null, 0L, false);
             var sess = new TileEditSession(layer);
             PaintEngine.FillMask(layer, region, nation, 1, erase: false, sess);
             long count = 0;
@@ -86,14 +99,33 @@ public partial class MainWindowViewModel
                 count = old.CountPixels();
                 if (count > 0) PaintEngine.FillMask(layer, old, nation, 1, erase: false, sess);
             }
-            return (sess, count);
+            return (sess, count, loserFlags.Count > 0 && !Annex.ColorLeft(layer, loser));
         });
         if (live.Cancelled) { session?.Commit("Annex")?.Undo(); AfterEdit("Annex cancelled"); return; }
         if (session == null) { AfterEdit("Nothing to annex there"); return; }
-        live.Cmd = PushEdit(session, "Annex");
+        var fill = session.Commit("Annex");
+        if (fill == null) { AfterEdit("Nothing changed"); return; }
+        // per the user: a country annexed whole is gone, so its flag goes too (same undo step)
+        var parts = new List<IUndoCommand> { fill };
+        var hidden = new List<string>();
+        if (gone)
+            foreach (var group in loserFlags.GroupBy(f => f.layer))
+            {
+                var fl = group.Key;
+                var before = fl.PlacedFlags!.ToList();
+                var after = before.Where(f => !group.Any(g => g.flag == f)).ToList();
+                var cmd = new FlagListCommand("Remove Flag", fl.PlacedFlags!, fl.Pixels!, before, after, () => CurrentFlagLook, FlagListChanged);
+                cmd.Redo();
+                parts.Add(cmd);
+                hidden.AddRange(group.Select(g => IsArabic && g.flag.NameAr != "" ? g.flag.NameAr : g.flag.NameEn));
+            }
+        live.Cmd = parts.Count == 1 ? fill : new CompositeCommand("Annex", parts);
+        Document.History.Push(live.Cmd);
+        AfterEdit("Annex");
         if (_live != live) return;
         StatusMessage = $"Annexed into #{nation.Red:X2}{nation.Green:X2}{nation.Blue:X2}"
             + (dissolve ? (dissolved > 0 ? $", old border dissolved ({dissolved:N0} px)" : ", no old border found next to that colour") : "")
+            + (hidden.Count > 0 ? $", {string.Join(", ", hidden.Where(h => h != ""))} flag removed (the country is gone)" : "")
             + $" in {sw.ElapsedMilliseconds} ms. Change the colours or options to adjust it, Enter or click elsewhere to finish";
     }
 }
