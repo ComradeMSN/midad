@@ -15,23 +15,20 @@ public partial class MainWindowViewModel
 {
     [ObservableProperty] private bool _annexDissolve = true;
 
-    /// <summary>Width of the new border the Annex brush draws where the taken land meets another country.</summary>
-    [ObservableProperty] private int _annexBorderWidth = 3;
     private bool _annexStroke;
 
     public bool ShowAnnexOption => SelectedTool.Kind is ToolKind.Bucket or ToolKind.Brush;
     public bool ShowAnnexOptions => ShowAnnexOption && PatternIndex == 2;
-    public bool ShowAnnexBrushOptions => SelectedTool.Kind == ToolKind.Brush && PatternIndex == 2;
 
-    /// <summary>Annex brush, stroke ended: new border along the edge, old borders dissolved (same undo step).</summary>
+    /// <summary>Annex brush, stroke ended: the land the new border cuts off next to the nation joins it (same undo step).</summary>
     private string FinishAnnexStroke(Stroke stroke, TileEditSession session)
     {
-        var painted = stroke.PaintedMask();
-        if (painted.IsEmpty) return "Nothing annexed (the Annex brush only takes land)";
-        var (line, gone) = Annex.FinishBrush(session.Buffer, painted, ToSk(SecondaryColor), ToSk(PrimaryColor),
-            Math.Max(1, AnnexBorderWidth), AnnexDissolve, session);
-        return $"Annexed {painted.CountPixels():N0} px" + (line > 0 ? $", new border {line:N0} px" : "")
-            + (AnnexDissolve ? (gone > 0 ? $", old border dissolved ({gone:N0} px)" : "") : "");
+        var line = stroke.PaintedMask();
+        if (line.IsEmpty) return "Nothing drawn (the new border is only drawn over other countries' land)";
+        var (annexed, gone) = Annex.FinishBrush(session.Buffer, line, ToSk(SecondaryColor), ToSk(PrimaryColor), AnnexDissolve, session);
+        if (annexed == 0)
+            return "New border drawn. Nothing was cut off next to the Secondary colour: start and end the border in that country, or on other borders";
+        return $"Annexed {annexed:N0} px" + (AnnexDissolve && gone > 0 ? $", old border dissolved ({gone:N0} px)" : "");
     }
 
     partial void OnAnnexDissolveChanged(bool value) { if (_live is { Tool: ToolKind.Bucket } && PatternIndex == 2) RequestLiveUpdate(); }

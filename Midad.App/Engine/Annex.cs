@@ -61,6 +61,7 @@ public static unsafe class Annex
                 index[key] = xs.Count; xs.Add(nx); ys.Add(ny); d1.Add(1);
             }
         });
+        TouchedNation = false;
         if (xs.Count == 0) return new SelectionMask(w, h);
 
         // 2. Grow through border pixels up to Reach: d1 for every pixel of the area looked at.
@@ -83,6 +84,7 @@ public static unsafe class Annex
         var d2 = new int[n]; var d3 = new int[n];
         Array.Fill(d2, int.MaxValue); Array.Fill(d3, int.MaxValue);
         var q2 = new Queue<int>(); var q3 = new Queue<int>();
+        var otherColor = new Dictionary<int, uint>(); // source pixel -> the colour of the other land it faces
         for (var i = 0; i < n; i++)
         {
             bool nat = false, oth = false;
@@ -92,12 +94,20 @@ public static unsafe class Annex
                 if ((dx | dy) == 0) continue;
                 var kd = KindAt(xs[i] + dx, ys[i] + dy);
                 if (kd == Kind.Nation) nat = true;
-                else if (kd == Kind.Other) oth = true;
+                else if (kd == Kind.Other && !oth)
+                {
+                    oth = true;
+                    int ox = xs[i] + dx, oy = ys[i] + dy;
+                    otherColor[i] = (uint)ox < (uint)w && (uint)oy < (uint)h ? FloodFill.Straight(reader.Get(ox, oy)) : 0;
+                }
             }
             if (nat) { d2[i] = 1; q2.Enqueue(i); }
             if (oth) { d3[i] = 1; q3.Enqueue(i); }
         }
-        void Spread(Queue<int> q, int[] d)
+        // t3 = thickness of the kept border a pixel belongs to: measured where it faces the other land
+        // (the distance across it to our side), carried along with d3.
+        var t3 = new int[n];
+        void Spread(Queue<int> q, int[] d, int[]? carry)
         {
             while (q.Count > 0)
             {
@@ -106,27 +116,55 @@ public static unsafe class Annex
                 for (var dx = -1; dx <= 1; dx++)
                 {
                     if ((dx | dy) == 0) continue;
-                    if (!index.TryGetValue(Key(xs[i] + dx, ys[i] + dy), out var j) || d[j] <= d[i] + 1) continue;
+                    if (!index.TryGetValue(Key(xs[i] + dx, ys[i] + dy), out var j)) continue;
+                    if (d[j] < d[i] + 1 || (d[j] == d[i] + 1 && (carry == null || carry[j] >= carry[i]))) continue;
                     d[j] = d[i] + 1;
+                    if (carry != null) carry[j] = carry[i];
                     q.Enqueue(j);
                 }
             }
         }
-        Spread(q2, d2);
-        Spread(q3, d3);
+        Spread(q2, d2, null);
+        // d1 / d2 must be final before the thickness is read at the sources
+        foreach (var i in otherColor.Keys) t3[i] = Math.Min(d1[i], d2[i]);
+        // Where a border met the kept one, the distance across looks larger than it is (it is measured
+        // into the corner): take the thinnest reading nearby along the same kept border.
+        var raw = otherColor.ToDictionary(kv => kv.Key, kv => t3[kv.Key]);
+        foreach (var (i, c) in otherColor)
+        {
+            var r = Math.Min(raw[i], MaxHalfWidth);
+            var thinnerNext = false; // only near a corner does the reading change from pixel to pixel
+            for (var dy = -1; dy <= 1 && !thinnerNext; dy++)
+            for (var dx = -1; dx <= 1; dx++)
+                if (index.TryGetValue(Key(xs[i] + dx, ys[i] + dy), out var j) && otherColor.TryGetValue(j, out var cj) && cj == c && raw[j] < raw[i])
+                { thinnerNext = true; break; }
+            if (!thinnerNext) continue;
+            for (var dy = -r; dy <= r; dy++)
+            for (var dx = -r; dx <= r; dx++)
+                if (index.TryGetValue(Key(xs[i] + dx, ys[i] + dy), out var j) && otherColor.TryGetValue(j, out var cj) && cj == c && raw[j] < t3[i])
+                    t3[i] = raw[j];
+        }
+        Spread(q3, d3, t3);
 
-        // 4. Pixels whose two nearest sides are the piece and the nation.
+        // 4. Pixels between the piece and the nation, outside every kept border band.
+        //    A kept border (with a third country, the sea, or a new border) keeps exactly its own
+        //    thickness, so where the old border met it the corner stays clean.
         var result = new SelectionMask(w, h);
+        var touches = false;
         for (var i = 0; i < n; i++)
         {
             int a = d1[i], b = d2[i];
             if (b == int.MaxValue || a > MaxHalfWidth || b > MaxHalfWidth) continue;
-            var near = Math.Max(a, b);
-            if (near + a >= Reach) continue; // the area looked at is too small to be sure
-            if (d3[i] > near) result.Set(xs[i], ys[i]);
+            touches = true;
+            if (Math.Max(a, b) + a >= Reach) continue; // the area looked at is too small to be sure
+            if (d3[i] == int.MaxValue || d3[i] > t3[i]) result.Set(xs[i], ys[i]);
         }
+        TouchedNation = touches;
         return result;
     }
+
+    /// <summary>Set by the last <see cref="FindOldBorder"/> on this thread: the piece lies next to the nation's land (across a border).</summary>
+    [ThreadStatic] public static bool TouchedNation;
 
     /// <summary>Calls <paramref name="visit"/> for every pixel of the mask with a 4-neighbour outside it.</summary>
     private static void ForEachEdge(SelectionMask mask, Action<int, int> visit)
@@ -159,111 +197,67 @@ public static unsafe class Annex
     private static readonly uint Sea = 0xFF34587Cu;
 
     /// <summary>
-    /// What the Annex brush leaves alone (straight ARGB of the pixel before the stroke): see-through pixels,
-    /// Border-Lock colours, the border colour and the sea. It only takes land.
+    /// What the Annex brush's new border never covers (straight ARGB of the pixel before the stroke):
+    /// see-through pixels, Border-Lock colours, the border colour, the sea and the winner's own land,
+    /// so a stroke may start and end inside the winner.
     /// </summary>
-    public static Func<uint, bool> BrushSkips(uint borderColor) => c =>
-        (c >> 24) < 200 || BorderLock.IsLocked(c) || Close(c, Sea, NationSlack)
+    public static Func<uint, bool> BrushSkips(uint borderColor, uint nation) => c =>
+        (c >> 24) < 200 || BorderLock.IsLocked(c) || Close(c, Sea, NationSlack) || Close(c, nation, NationSlack)
         || ((borderColor >> 24) >= 200 && Close(c, borderColor, BorderSlack));
 
     /// <summary>
-    /// Annex brush, when the stroke ends. <paramref name="painted"/> already has the nation's colour.
-    /// 1. A new border (<paramref name="width"/> px, border colour) inside the painted land wherever it meets
-    ///    another country's land. 2. With <paramref name="dissolve"/>, old borders between the painted land
-    ///    and the nation's land (or between two painted parts) go. Returns the pixel counts.
+    /// Annex brush, when the stroke ends. <paramref name="line"/> is the new border just drawn (per the user:
+    /// from the winner to the winner, or from one border to another, like the Golan Heights). Every country
+    /// it crosses is split into parts; the parts next to the winner's land join it (when every part is,
+    /// the largest stays with its country), and with <paramref name="dissolve"/> the old border between them goes.
+    /// Returns the annexed and dissolved pixel counts.
     /// </summary>
-    public static (long border, long dissolved) FinishBrush(TileBuffer layer, SelectionMask painted, SKColor nation, SKColor border,
-        int width, bool dissolve, TileEditSession session)
+    public static (long annexed, long dissolved) FinishBrush(TileBuffer layer, SelectionMask line, SKColor nation, SKColor border,
+        bool dissolve, TileEditSession session)
     {
         int w = layer.Width, h = layer.Height;
         var nationArgb = Argb(nation);
-        var borderArgb = Argb(border);
         var reader = new Reader(layer);
-        var skips = BrushSkips(borderArgb);
-        bool OtherLand(int x, int y)
-        {
-            if ((uint)x >= (uint)w || (uint)y >= (uint)h || painted.Get(x, y)) return false;
-            var c = FloodFill.Straight(reader.Get(x, y));
-            return !skips(c) && !Close(c, nationArgb, NationSlack);
-        }
+        var skips = BrushSkips(Argb(border), nationArgb);
 
-        // 1. New border: painted pixels closer than `width` (4-way steps) to another country's land.
-        var line = new SelectionMask(w, h);
-        var queue = new Queue<(int x, int y, int d)>();
-        ForEachEdge(painted, (x, y) =>
+        // The land beside the new border, one part per connected area of one colour.
+        var parts = new List<(uint color, SelectionMask mask, long size)>();
+        var seeds = new List<(int x, int y, uint c)>();
+        ForEachEdge(line, (x, y) =>
         {
-            if (OtherLand(x - 1, y) || OtherLand(x + 1, y) || OtherLand(x, y - 1) || OtherLand(x, y + 1))
-            {
-                line.Set(x, y);
-                queue.Enqueue((x, y, 1));
-            }
-        });
-        while (queue.Count > 0)
-        {
-            var (x, y, d) = queue.Dequeue();
-            if (d >= width) continue;
             foreach (var (nx, ny) in new[] { (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1) })
             {
-                if (!painted.Get(nx, ny) || line.Get(nx, ny)) continue;
-                line.Set(nx, ny);
-                queue.Enqueue((nx, ny, d + 1));
+                if ((uint)nx >= (uint)w || (uint)ny >= (uint)h || line.Get(nx, ny)) continue;
+                var c = FloodFill.Straight(reader.Get(nx, ny));
+                if (!skips(c)) seeds.Add((nx, ny, c));
             }
-        }
-        var lineCount = line.CountPixels();
-        if (lineCount > 0) PaintEngine.FillMask(layer, line, border, 1, erase: false, session);
-        if (!dissolve) return (lineCount, 0);
-
-        // 2. Old borders: each separate painted part against the nation (other parts already have its colour).
-        var land = SelectionMask.Combine(painted, line, SelectionMode.Subtract);
-        var gone = new SelectionMask(w, h);
-        foreach (var part in Parts(land))
+        });
+        foreach (var (x, y, c) in seeds)
         {
-            var old = FindOldBorder(layer, part, nationArgb, borderArgb);
-            if (!old.IsEmpty) gone = SelectionMask.Combine(gone, old, SelectionMode.Add);
+            if (parts.Any(p => p.color == c && p.mask.Get(x, y))) continue;
+            var m = FloodFill.Find(layer, x, y, 0, true, 0, false);
+            parts.Add((c, m, m.CountPixels()));
         }
-        var goneCount = gone.CountPixels();
-        if (goneCount > 0) PaintEngine.FillMask(layer, gone, nation, 1, erase: false, session);
-        return (lineCount, goneCount);
-    }
 
-    /// <summary>The 4-connected parts of a mask.</summary>
-    public static List<SelectionMask> Parts(SelectionMask mask)
-    {
-        var left = SelectionMask.Combine(null, mask, SelectionMode.Replace);
-        var parts = new List<SelectionMask>();
-        while (!left.IsEmpty)
+        long annexed = 0, gone = 0;
+        foreach (var group in parts.GroupBy(p => p.color))
         {
-            (int x, int y)? seed = null;
-            foreach (var (tx, ty) in left.TileKeys)
+            // which parts lie next to the winner (worked out before anything is filled)
+            var found = group.Select(p => (p.mask, p.size, old: FindOldBorder(layer, p.mask, nationArgb, Argb(border)), touches: TouchedNation))
+                .ToList();
+            var take = found.Where(f => f.touches).ToList();
+            // a country the new border cuts in two that touches the winner on both sides: the largest part stays
+            if (take.Count == found.Count) take.Remove(take.MaxBy(f => f.size));
+            foreach (var (piece, size, old, _) in take)
             {
-                var bits = left.TileBits(tx, ty)!;
-                for (var i = 0; i < bits.Length && seed == null; i++)
-                    if (bits[i] != 0)
-                    {
-                        var b = System.Numerics.BitOperations.TrailingZeroCount(bits[i]);
-                        seed = (tx * T + (i % (T / 64)) * 64 + b, ty * T + i / (T / 64));
-                    }
-                if (seed != null) break;
+                PaintEngine.FillMask(layer, piece, nation, 1, erase: false, session);
+                annexed += size;
+                if (!dissolve || old.IsEmpty) continue;
+                gone += old.CountPixels();
+                PaintEngine.FillMask(layer, old, nation, 1, erase: false, session);
             }
-            if (seed == null) break;
-            var part = new SelectionMask(mask.Width, mask.Height);
-            var stack = new Stack<(int x, int y)>();
-            stack.Push(seed.Value);
-            part.Set(seed.Value.x, seed.Value.y);
-            while (stack.Count > 0)
-            {
-                var (x, y) = stack.Pop();
-                foreach (var (nx, ny) in new[] { (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1) })
-                {
-                    if (!left.Get(nx, ny) || part.Get(nx, ny)) continue;
-                    part.Set(nx, ny);
-                    stack.Push((nx, ny));
-                }
-            }
-            parts.Add(part);
-            left = SelectionMask.Combine(left, part, SelectionMode.Subtract);
         }
-        return parts;
+        return (annexed, gone);
     }
 
     /// <summary>Straight 0xAARRGGBB from an SKColor.</summary>
