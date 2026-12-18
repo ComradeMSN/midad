@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Midad.Engine;
 using Midad.Models;
@@ -21,14 +22,31 @@ public partial class MainWindowViewModel
     public bool ShowAnnexOption => SelectedTool.Kind is ToolKind.Bucket or ToolKind.Brush;
     public bool ShowAnnexOptions => ShowAnnexOption && PatternIndex == 2;
 
-    /// <summary>Why the colours cannot annex, or null when they can.</summary>
-    private string? AnnexColorProblem(bool brush)
+    /// <summary>The annex colours for a click (per the user, like painting: left = Primary, right = Secondary).
+    /// Bucket: the clicked button's colour is the winning country, the other is the border colour.
+    /// Brush: the clicked button's colour is the new border, the other is the winning country.</summary>
+    private (Color nation, Color border) AnnexColors(bool brush, bool secondary)
     {
-        var nation = Annex.Argb(ToSk(SecondaryColor));
+        var clicked = secondary ? SecondaryColor : PrimaryColor;
+        var other = secondary ? PrimaryColor : SecondaryColor;
+        return brush ? (other, clicked) : (clicked, other);
+    }
+
+    private bool _annexSecondary;
+
+    /// <summary>Why the colours cannot annex, or null when they can.</summary>
+    private string? AnnexColorProblem(bool brush, bool secondary)
+    {
+        var (n, b) = AnnexColors(brush, secondary);
+        var nation = Annex.Argb(ToSk(n));
+        string Slot(bool sec) => sec ? "Secondary" : "Primary";
+        // the winner's colour is in Secondary for a left-click brush or a right-click bucket
+        var nationSlot = Slot(brush ? !secondary : secondary);
+        var button = secondary ? "right" : "left";
         if (Annex.BadNation(nation))
-            return "Annex: put the winning country's colour in Secondary (it is a border, sea or see-through colour now). Right-click with the Color Picker (K) to pick it";
-        if (brush && Annex.Argb(ToSk(PrimaryColor)) == nation)
-            return "Annex: Primary is the new border's colour, so it must differ from the winning country's colour (Secondary)";
+            return $"Annex ({button} click): the winning country's colour goes in {nationSlot} (it is a border, sea or see-through colour now). Pick it with the Color Picker (K)";
+        if (brush && Annex.Argb(ToSk(b)) == nation)
+            return $"Annex ({button} click): the new border's colour ({Slot(secondary)}) must differ from the winning country's colour ({nationSlot})";
         return null;
     }
 
@@ -40,8 +58,9 @@ public partial class MainWindowViewModel
         if (line.IsEmpty) return "Nothing drawn (the new border is only drawn over other countries' land)";
         // An end that stops just short of a border, the winner or the map's edge is carried on to it,
         // so a small gap never leaves the land uncut.
-        var nation = Annex.Argb(ToSk(SecondaryColor));
-        var border = Annex.Argb(ToSk(PrimaryColor));
+        var (nationColor, borderColor) = AnnexColors(brush: true, _annexSecondary);
+        var nation = Annex.Argb(ToSk(nationColor));
+        var border = Annex.Argb(ToSk(borderColor));
         var size = stroke.Settings.Size;
         var reach = Math.Max(12, size * 3);
         var extended = 0;
@@ -53,10 +72,10 @@ public partial class MainWindowViewModel
             line = SelectionMask.Combine(line, bridge.PaintedMask(), SelectionMode.Add);
             extended++;
         }
-        var (annexed, gone) = Annex.FinishBrush(buffer, line, ToSk(SecondaryColor), ToSk(PrimaryColor), AnnexDissolve, session, Tolerance, Clip);
+        var (annexed, gone) = Annex.FinishBrush(buffer, line, ToSk(nationColor), ToSk(borderColor), AnnexDissolve, session, Tolerance, Clip);
         var joined = extended > 0 ? $" (the border's {(extended == 2 ? "ends were" : "end was")} carried on to the nearest border)" : "";
         if (annexed == 0)
-            return "New border drawn" + joined + ". Nothing was cut off next to the Secondary colour: start and end the border in that country, or on other borders";
+            return "New border drawn" + joined + ". Nothing was cut off next to the winning country: start and end the border in that country, or on other borders";
         return $"Annexed {annexed:N0} px" + (AnnexDissolve && gone > 0 ? $", old border dissolved ({gone:N0} px)" : "") + joined;
     }
 
@@ -64,11 +83,12 @@ public partial class MainWindowViewModel
 
     private async Task RunAnnexBucket(LiveFill live, bool global, double tol, int gap, bool lockB, int px, int py, SelectionMask? clip)
     {
-        var nation = ToSk(SecondaryColor);
-        var border = Annex.Argb(ToSk(PrimaryColor));
+        var (nationColor, borderColor) = AnnexColors(brush: false, live.Secondary);
+        var nation = ToSk(nationColor);
+        var border = Annex.Argb(ToSk(borderColor));
         var dissolve = AnnexDissolve;
         var layer = live.Layer;
-        if (AnnexColorProblem(brush: false) is { } problem) { AfterEdit(problem); return; }
+        if (AnnexColorProblem(brush: false, live.Secondary) is { } problem) { AfterEdit(problem); return; }
         if (Annex.BadStart(layer, px, py, border)) { AfterEdit("Annex: click inside the country being annexed (not on a border or the sea)"); return; }
         StatusMessage = "Annexing...";
         var sw = Stopwatch.StartNew();

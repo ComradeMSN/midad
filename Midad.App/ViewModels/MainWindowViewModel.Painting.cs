@@ -215,13 +215,15 @@ public partial class MainWindowViewModel : ICanvasToolHost
         _annexStroke = false;
         if (!erase && PatternIndex == 2 && SelectedTool.Kind == ToolKind.Brush)
         {
-            // Annex brush (per the user): draw the new border (Primary colour, brush size = its thickness)
-            // from the winner (Secondary colour) across the land it takes; the cut-off land joins it on release
-            if (AnnexColorProblem(brush: true) is { } problem) { _session = null; AfterEdit(problem); return; }
+            // Annex brush (per the user): draw the new border (the clicked button's colour, brush size = its thickness)
+            // from the winner (the other colour) across the land it takes; the cut-off land joins it on release
+            _annexSecondary = color == SecondaryColor && color != PrimaryColor;
+            if (AnnexColorProblem(brush: true, _annexSecondary) is { } problem) { _session = null; AfterEdit(problem); return; }
             _annexStroke = true;
+            var (nationColor, borderColor) = AnnexColors(brush: true, _annexSecondary);
             _strokeName = "Annex";
-            settings = settings with { Color = ToSk(PrimaryColor), Opacity = 1, HardEdge = true, BorderLock = false,
-                Skip = Annex.BrushSkips(Annex.Argb(ToSk(PrimaryColor)), Annex.Argb(ToSk(SecondaryColor))) };
+            settings = settings with { Color = ToSk(borderColor), Opacity = 1, HardEdge = true, BorderLock = false,
+                Skip = Annex.BrushSkips(Annex.Argb(ToSk(borderColor)), Annex.Argb(ToSk(nationColor))) };
             _stroke = new Stroke(buffer, settings, _session, x, y);
             CanvasInvalidated?.Invoke();
             return;
