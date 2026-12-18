@@ -1182,13 +1182,13 @@ static class AnnexTests
         vm.PrimaryColor = Avalonia.Media.Colors.Black;
         // a contiguous click leaves B's island: the flag stays
         var steps = vm.Document.History.Done.Count;
-        vm.PointerDown(650, 300, false, KeyModifiers.None); vm.PointerUp(); Settle();
+        vm.PointerDown(650, 300, true, KeyModifiers.None); vm.PointerUp(); Settle();
         Check(vm.SelectedLayer == m, "clicking with the bucket while the Flags layer is selected works on the map layer");
         Check(PaintEngine.Sample(m.Pixels!, 650, 300) == A && fl.PlacedFlags!.Count == 2, $"part of B annexed, an island of B is left: its flag stays ({fl.PlacedFlags!.Count})");
         vm.EnterPressed();
         vm.Document.History.Undo();
         // Shift+click: every area of B, the country is gone, so is its flag (Austria had no remembered colour: read under it)
-        vm.PointerDown(650, 300, false, KeyModifiers.Shift); vm.PointerUp(); Settle();
+        vm.PointerDown(650, 300, true, KeyModifiers.Shift); vm.PointerUp(); Settle();
         Check(PaintEngine.Sample(m.Pixels!, 1120, 70) == A, "Shift+click annexes the island too");
         Check(fl.PlacedFlags!.Count == 1 && fl.PlacedFlags[0].NameEn == "Germany", $"Austria's flag removed, Germany's stays ({string.Join(",", fl.PlacedFlags.Select(f => f.NameEn))})");
         Check(vm.Document.History.Done.Count == steps + 1 && vm.StatusMessage.Contains("Austria"), $"one undo step, status names the flag ({vm.StatusMessage})");
@@ -1214,11 +1214,21 @@ static class AnnexTests
             for (var i = 0; i < 400; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); if (!vm.IsBusy && i > 5) break; }
         }
         var steps = vm.Document.History.Done.Count;
-        vm.PointerDown(1000, 300, false, KeyModifiers.None); vm.PointerUp();
+        vm.PointerDown(1000, 300, true, KeyModifiers.None); vm.PointerUp();
         Settle();
         Check(PaintEngine.Sample(layer, 1000, 300) == A && PaintEngine.Sample(layer, 800, 300) == SKColors.Black,
             "C annexed to A, but C never touched A, so its border with B stays");
         Check(vm.Document.History.Done.Count == steps + 1 && vm.Document.History.Last!.Name == "Annex", "one undo step named Annex");
+        // left click (per the user): the Primary colour takes the land, Secondary is the border
+        vm.EnterPressed(); vm.Document.History.Undo();
+        (vm.PrimaryColor, vm.SecondaryColor) = (vm.SecondaryColor, vm.PrimaryColor);
+        vm.PointerDown(1000, 300, false, KeyModifiers.None); vm.PointerUp();
+        Settle();
+        Check(PaintEngine.Sample(layer, 1000, 300) == A && vm.Document.History.Done.Count == steps + 1, "left click: annexed into the Primary colour");
+        vm.EnterPressed(); vm.Document.History.Undo();
+        (vm.PrimaryColor, vm.SecondaryColor) = (vm.SecondaryColor, vm.PrimaryColor);
+        vm.PointerDown(1000, 300, true, KeyModifiers.None); vm.PointerUp();
+        Settle();
         vm.AnnexDissolve = false;
         Settle();
         Check(vm.Document.History.Done.Count == steps + 1, "turning the option off redoes it live, still one step");
@@ -1246,6 +1256,15 @@ static class AnnexTests
         Check(px(500, 120) == SKColors.Black && px(500, 360) == SKColors.Black, "the old border stays where B still meets A");
         // clean corners: where the dissolved border met the new one, no lump (A | B line ends at the new line)
         Check(px(500, 140) == SKColors.Black && px(500, 160) == A && px(493, 150) == A, $"corner at the new border's end is clean ({px(500, 140)} {px(500, 160)} {px(493, 150)})");
+
+        // right click (per the user): the border in Secondary, the winner in Primary
+        Draw(layer);
+        (vm.PrimaryColor, vm.SecondaryColor) = (vm.SecondaryColor, vm.PrimaryColor);
+        vm.PointerDown(450, 150, true, KeyModifiers.None);
+        vm.PointerDrag(600, 150); vm.PointerDrag(600, 300); vm.PointerDrag(450, 300);
+        vm.PointerUp();
+        Check(px(550, 220) == A && px(600, 220) == SKColors.Black && px(650, 220) == B, $"right-drag: same annex with the colours swapped ({vm.StatusMessage})");
+        (vm.PrimaryColor, vm.SecondaryColor) = (vm.SecondaryColor, vm.PrimaryColor);
 
         // Golan Heights: from the B | E border down to the coast; the part next to A joins it, the rest (only next to C) stays
         Draw(layer);
@@ -1289,10 +1308,10 @@ static class AnnexTests
         vm.PrimaryColor = Avalonia.Media.Colors.Black;
         // 4. bucket click on a border or the sea is refused
         vm.SelectToolByKey("F"); vm.PatternIndex = 2;
-        vm.PointerDown(500, 250, false, KeyModifiers.None); vm.PointerUp();
+        vm.PointerDown(500, 250, true, KeyModifiers.None); vm.PointerUp();
         for (var i = 0; i < 100 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
         Check(vm.Document.History.Done.Count == before && px(500, 250) == SKColors.Black && vm.StatusMessage.Contains("click inside"), $"bucket on a border: refused ({vm.StatusMessage})");
-        vm.PointerDown(20, 20, false, KeyModifiers.None); vm.PointerUp();
+        vm.PointerDown(20, 20, true, KeyModifiers.None); vm.PointerUp();
         for (var i = 0; i < 100 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
         Check(vm.Document.History.Done.Count == before && px(20, 20) == Sea, "bucket on the sea: refused");
         vm.SelectToolByKey("B"); vm.PatternIndex = 2;
@@ -1309,7 +1328,7 @@ static class AnnexTests
             Draw(layer); Save(layer, "before.png");
             // bucket: B joins A; brush: winner to winner into C... and a Golan-style cut of E
             vm.SelectToolByKey("F"); vm.PatternIndex = 2;
-            vm.PointerDown(650, 250, false, KeyModifiers.None); vm.PointerUp();
+            vm.PointerDown(650, 250, true, KeyModifiers.None); vm.PointerUp();
             for (var i = 0; i < 300 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
             vm.SelectToolByKey("B"); vm.PatternIndex = 2; vm.BrushSize = 9;
             vm.PointerDown(600, 395, false, KeyModifiers.None); vm.PointerDrag(640, 520); vm.PointerDrag(610, 705); vm.PointerUp();
