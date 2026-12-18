@@ -21,6 +21,9 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
+        // per the user: Enter in any one-line text box (names, numbers, search) commits it and leaves the box,
+        // so the keys go back to the map; runs after the box's own Enter handling
+        AddHandler(KeyDownEvent, LeaveTextBoxOnEnter, RoutingStrategies.Bubble, handledEventsToo: true);
         LayerTree.AddHandler(PointerPressedEvent, LayerTree_PointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayerTree.AddHandler(DoubleTappedEvent, LayerTree_DoubleTapped, RoutingStrategies.Tunnel);
         // the eye has its own right-click menu (groups), so the row menu must not open there too
@@ -59,6 +62,20 @@ public partial class MainWindow : Window
                 box?.SelectAll();
             }, Avalonia.Threading.DispatcherPriority.Input);
         };
+    }
+
+    private void LeaveTextBoxOnEnter(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Return) || e.Source is not Visual v) return;
+        TextBox? box = null;
+        for (Visual? x = v; x != null && x != this; x = x.GetVisualParent())
+            if (x is TextBox t) { box = t; break; }
+        if (box == null || box.AcceptsReturn) return;
+        e.Handled = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (box.IsFocused || box.IsKeyboardFocusWithin) MapCanvas.Focus();
+        }, Avalonia.Threading.DispatcherPriority.Input);
     }
 
     /// <summary>Mouse side buttons: Back = Undo, Forward = Redo (anywhere in the window).</summary>
