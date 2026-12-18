@@ -136,7 +136,7 @@ public partial class MainWindowViewModel
     {
         _flagDrag = FlagDragKind.None;
         _flagJustPlaced = false;
-        if (rightButton) return;
+        if (rightButton) { FlagMenuAt(x, y); return; }
         _flagDownX = x; _flagDownY = y;
 
         if (SelectedFlag is { } sel && FlagCornerAt(sel, x, y) is var corner and >= 0)
@@ -194,6 +194,7 @@ public partial class MainWindowViewModel
         var era = ActiveEra;
         var name = entry.Year is { } y0 ? $"{title} flag {y0}" : $"{title} flag";
         var node = new LayerNode(name, LayerRole.Flags, Colors.Transparent, era) { Pixels = Document.NewBuffer(), Flag = flag };
+        LearnNationColor(node);
         FlagRender.Render(node.Pixels, flag, CurrentFlagLook);
         AddNode(era?.Children ?? GlobalLayers, 0, node, "Place Flag");
         OnFlagSelectionChanged();
@@ -219,6 +220,7 @@ public partial class MainWindowViewModel
         _flagDrag = FlagDragKind.None;
         if (kind == FlagDragKind.None || SelectedLayer is not { Flag: { } f, Pixels: { } px } n) return;
         if (kind == FlagDragKind.Resize) { _syncingFlagHeight = true; FlagHeight = f.Rect.Height; _syncingFlagHeight = false; }
+        if (f.Rect != _flagStart && LearnNationColor(n)) RefreshNations();
         // a flag dragged while it is placed stays one step ("Place Flag" keeps the flag as it ends up)
         if (_flagJustPlaced || f.Rect == _flagStart) { _flagJustPlaced = false; return; }
         var after = f.Rect;
@@ -245,6 +247,7 @@ public partial class MainWindowViewModel
         var join = merge && last != null && last.Flag == f && last.Name == name && (DateTime.UtcNow - last.Made).TotalSeconds < 1.5 && last.After == before;
         f.Rect = to;
         FlagRender.Render(px, f, CurrentFlagLook);
+        LearnNationColor(n);
         var cmd = new FlagEditCommand(name, px, f, join ? last!.Before : before, to, () => CurrentFlagLook, FlagChangedByUndo);
         if (join) Document.History.ReplaceLast(last!, cmd); else Document.History.Push(cmd);
         AfterEdit($"{name}: {to.Width} x {to.Height} px at {to.Left}, {to.Top}");

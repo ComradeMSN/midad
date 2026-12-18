@@ -23,7 +23,7 @@ public partial class MainWindowViewModel : ViewModelBase
         [ToolKind.Line] = ["Size", "Opacity", "LineType", "LineStyle", "HardEdge"],
         [ToolKind.Move] = ["MoveMode"],
         [ToolKind.Text] = ["TextPath", "TextGroup", "Font", "Outline", "Shadow"],
-        [ToolKind.Flag] = ["FlagHeight", "FlagLook", "AutoLearn", "Library"],
+        [ToolKind.Flag] = ["FlagHeight", "FlagLook", "Library"],
     };
 
     public MainWindowViewModel()
@@ -109,7 +109,6 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool ShowShadow => Has("Shadow");
     public bool ShowFlagHeight => Has("FlagHeight");
     public bool ShowFlagLook => Has("FlagLook");
-    public bool ShowAutoLearn => Has("AutoLearn");
     public bool ShowLibrary => Has("Library");
 
     // Tool option values (UI only in Step 1.1; the engines arrive in later steps).
@@ -142,7 +141,6 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private Color _dashColor3 = Color.Parse("#000000");
     [ObservableProperty] private int _samplingIndex;
     [ObservableProperty] private bool _lockAspect = true;
-    [ObservableProperty] private bool _autoLearn = true;
 
     public double SizeMax => SelectedTool.Kind == ToolKind.Line ? 50 : 200;
 
@@ -216,7 +214,6 @@ public partial class MainWindowViewModel : ViewModelBase
         foreach (var s in DefaultSwatches()) Swatches.Add(s);
         StatusMessage = "Palette reset to the default colours";
     }
-    public ObservableCollection<SwatchItem> NationSwatches { get; } = new();
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PrimaryBrush))] private Color _primaryColor = Color.Parse("#000000");
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(SecondaryBrush))] private Color _secondaryColor = Color.Parse("#ABA194");

@@ -52,6 +52,7 @@ public partial class MainWindowViewModel
     {
         RenderAllFlags();
         RenderAllLabels();
+        RefreshNations();
         OnPropertyChanged(nameof(FlagNameText));
         OnPropertyChanged(nameof(FlagNameLabel));
     }

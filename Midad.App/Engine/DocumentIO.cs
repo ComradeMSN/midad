@@ -288,6 +288,8 @@ public static class DocumentIO
         public string? NameEn { get; set; }
         public string? NameAr { get; set; }
         public int? Year { get; set; }
+        /// <summary>The territory colour under the flag, #RRGGBB.</summary>
+        public string? Color { get; set; }
     }
 
     private sealed record ManifestV1Layer(string Name, string Folder);
@@ -334,6 +336,7 @@ public static class DocumentIO
                 {
                     Picture = pic, X = f.Rect.Left, Y = f.Rect.Top, Width = f.Rect.Width, Height = f.Rect.Height,
                     Source = f.Source, NameEn = f.NameEn, NameAr = f.NameAr, Year = f.Year,
+                    Color = f.Color is { } fc ? $"#{fc.Red:X2}{fc.Green:X2}{fc.Blue:X2}" : null,
                 };
             }
             if (n.Pixels != null)
@@ -463,6 +466,7 @@ public static class DocumentIO
                     {
                         Rect = SKRectI.Create(mf.X, mf.Y, Math.Max(1, mf.Width), Math.Max(1, mf.Height)),
                         Source = mf.Source ?? "", NameEn = mf.NameEn ?? "", NameAr = mf.NameAr ?? "", Year = mf.Year,
+                        Color = mf.Color != null && SKColor.TryParse(mf.Color, out var mc) ? mc : null,
                     };
                 if (n.Folder != null)
                 {

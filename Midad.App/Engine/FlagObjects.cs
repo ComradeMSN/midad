@@ -103,8 +103,10 @@ public sealed class PlacedFlag(FlagPicture picture)
     public string NameEn { get; set; } = "";
     public string NameAr { get; set; } = "";
     public int? Year { get; set; }
+    /// <summary>The territory colour under the flag (<see cref="NationColor"/>), learned when it is placed or moved.</summary>
+    public SKColor? Color { get; set; }
 
-    public PlacedFlag Copy() => new(Picture) { Rect = Rect, Source = Source, NameEn = NameEn, NameAr = NameAr, Year = Year };
+    public PlacedFlag Copy() => new(Picture) { Rect = Rect, Source = Source, NameEn = NameEn, NameAr = NameAr, Year = Year, Color = Color };
 
     /// <summary>The box of a flag <paramref name="height"/> pixels tall centred on (cx, cy), the picture's shape kept.</summary>
     public static SKRectI Around(FlagPicture p, double cx, double cy, int height)

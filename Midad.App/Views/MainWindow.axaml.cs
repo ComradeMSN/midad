@@ -50,6 +50,14 @@ public partial class MainWindow : Window
             vm.FitRequested += () => MapCanvas.FitToScreen();
             vm.ActualSizeRequested += () => MapCanvas.ActualSize();
             vm.LabelTextFocusRequested += FocusLabelBox;
+            vm.CenterRequested += (x, y) => MapCanvas.CenterOn(x, y);
+            vm.FlagMenuRequested += n => Avalonia.Threading.Dispatcher.UIThread.Post(() => FlagMenu(n).Open(MapCanvas));
+            vm.FlagNameFocusRequested += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                var box = this.FindControl<TextBox>("FlagNameBox");
+                box?.Focus();
+                box?.SelectAll();
+            }, Avalonia.Threading.DispatcherPriority.Input);
         };
     }
 
@@ -351,6 +359,70 @@ public partial class MainWindow : Window
             "Recover", "Discard");
         if (answer == "Recover") await vm.RecoverAsync(info);
         else MainWindowViewModel.DeleteRecovery();
+    }
+
+    // ----- Nations (placed flags) -----
+
+    private void Nation_Tapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: NationRow r } && Vm is { } vm) vm.GoToNation(r.Node);
+    }
+
+    private void Nation_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: NationRow r } && Vm is { } vm) vm.RenameFlag(r.Node);
+    }
+
+    private void Nation_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Control { DataContext: NationRow r } c || Vm is not { } vm) return;
+        vm.GoToNation(r.Node);
+        FlagMenu(r.Node).Open(c);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// The menu of a placed flag (right-click on the map with the Flag tool, or in the Nations list): rename, which
+    /// name it shows (country, official state name, acronym, from its library entry), its territory colour, delete.
+    /// </summary>
+    private ContextMenu FlagMenu(LayerNode n)
+    {
+        var vm = Vm!;
+        var f = n.Flag!;
+        var items = new List<object>();
+        MenuItem Item(string header, Action act, bool enabled = true, string? tip = null)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            mi.Click += (_, _) => act();
+            if (tip != null) ToolTip.SetTip(mi, tip);
+            return mi;
+        }
+        items.Add(Item("Rename", () => vm.RenameFlag(n), tip: "Type the name shown above the flag (in the language shown, ENG | AR)"));
+        var entry = vm.EntryOf(f);
+        var names = new MenuItem { Header = "Name shown", IsEnabled = entry != null };
+        if (entry == null) ToolTip.SetTip(names, "This flag is not in your flag library, so only Rename can change its name");
+        else
+        {
+            var now = vm.NameKindOf(f);
+            foreach (var (kind, label) in new[] { ("short", "Country name"), ("official", "Official state name"), ("acronym", "Acronym") })
+            {
+                var nm = MainWindowViewModel.NamesFor(entry, kind);
+                var text = nm is { } v ? $"{label}: {(vm.IsArabic && v.Ar.Length > 0 ? v.Ar : v.En)}" : $"{label} (none in the library)";
+                var mi = Item(text, () => vm.SetFlagNameKind(n, kind), nm != null);
+                mi.ToggleType = MenuItemToggleType.Radio;
+                mi.IsChecked = now == kind;
+                names.Items.Add(mi);
+            }
+        }
+        items.Add(names);
+        items.Add(new Separator());
+        var hex = f.Color is { } c ? $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}" : null;
+        items.Add(Item(hex != null ? $"Paint with its colour ({hex})" : "Paint with its colour (none found)", () => vm.UseNationColor(n), hex != null,
+            "The territory colour under this flag becomes the paint colour"));
+        items.Add(Item("Read its colour again", () => vm.RelearnNationColor(n), tip: "After repainting the map: read the territory colour under the flag again (borders, sea and empty pixels are skipped)"));
+        items.Add(new Separator());
+        items.Add(Item("Delete flag", () => vm.DeleteFlag(n)));
+        return new ContextMenu { ItemsSource = items, Placement = PlacementMode.Pointer };
     }
 
     // ----- Colors -----

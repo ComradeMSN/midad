@@ -86,6 +86,7 @@ public partial class MainWindowViewModel
         LoadStripeOptions(value);
         UpdateLinkHighlights();
         OnFlagSelectionChanged();
+        MarkCurrentNation();
         if (value == null) return;
         if (value.Pixels is { } px && px != Document.Layer)
         {

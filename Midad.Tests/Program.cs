@@ -9,7 +9,7 @@ using SkiaSharp;
 
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
-var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool();
+var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -519,6 +519,171 @@ static class LabelTests
         vm.PointerDown(10, 10, false, KeyModifiers.None); vm.PointerUp();
         Check(vm.StatusMessage.Contains("labels"), $"brush refused on the Labels layer: {vm.StatusMessage}");
         Directory.Delete(AppSettings.Dir, true);
+        return fails;
+    }
+}
+
+/// <summary>Nations: the territory colour under a placed flag, the Nations list, flag names (country / official), saving.</summary>
+static class NationTests
+{
+    private static int fails;
+    private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+
+    private static void Fill(TileBuffer b, SKRectI r, SKColor c) =>
+        b.DrawRegion(r, cv => { using var p = new SKPaint { Color = c, IsAntialias = false }; cv.DrawRect(r.Left, r.Top, r.Width, r.Height, p); });
+
+    public static int Engine()
+    {
+        fails = 0;
+        var sea = SKColor.Parse("#34587C");
+        var ussr = SKColor.Parse("#C84B3C");
+        var poland = SKColor.Parse("#E8D27A");
+        var map = new TileBuffer(2000, 1000);
+        Fill(map, SKRectI.Create(0, 0, 2000, 1000), sea);
+        Fill(map, SKRectI.Create(400, 300, 700, 500), poland);   // small part of the box
+        Fill(map, SKRectI.Create(480, 300, 700, 500), ussr);     // most of the box
+        Fill(map, SKRectI.Create(470, 300, 10, 500), SKColors.Black); // 10 px border
+        Fill(map, SKRectI.Create(495, 300, 4, 500), SKColors.Red);    // frontline
+        RenderLayer[] layers = [new RenderLayer(map, 255, SKBlendMode.SrcOver)];
+        // the flag box straddles sea, Poland, black and red borders, and mostly USSR (a box over tile edges too)
+        var c = NationColor.Learn(layers, 2000, 1000, SKRectI.Create(440, 280, 160, 100), sea);
+        Check(c == ussr, $"most common land colour wins, borders and sea skipped ({c})");
+        // only borders and sea in the box: the box three times as large finds the land
+        var c2 = NationColor.Learn(layers, 2000, 1000, SKRectI.Create(470, 250, 10, 40), sea);
+        Check(c2 != null && c2 != SKColors.Black && c2 != sea, $"box with only border / sea looks a little wider ({c2})");
+        Check(NationColor.Learn(layers, 2000, 1000, SKRectI.Create(1500, 50, 100, 60), sea) == null, "a flag in the open sea has no colour");
+        // see-through map (no base layer): the empty background is the sea
+        var bare = new TileBuffer(2000, 1000);
+        Fill(bare, SKRectI.Create(1000, 500, 300, 300), ussr);
+        Check(NationColor.Learn([new RenderLayer(bare, 255, SKBlendMode.SrcOver)], 2000, 1000, SKRectI.Create(950, 450, 120, 80), sea) == ussr,
+            "on a map without a sea layer, the background is not a nation");
+        // Border-Lock colours the user added are borders too
+        BorderLock.SetCustom([0xFF000000u | 0xC84B3Cu]);
+        Check(NationColor.Learn(layers, 2000, 1000, SKRectI.Create(440, 280, 160, 100), sea) == poland, "a Border-Lock colour never counts");
+        BorderLock.SetCustom([]);
+        return fails;
+    }
+
+    public static int Tool()
+    {
+        fails = 0;
+        var root = Path.Combine(Path.GetTempPath(), "nations-" + Guid.NewGuid().ToString("N")[..6]);
+        var lib = Path.Combine(root, "flags", "Egypt");
+        Directory.CreateDirectory(lib);
+        using (var bmp = new SKBitmap(300, 200))
+        {
+            bmp.Erase(SKColors.Green);
+            using var img = SKImage.FromBitmap(bmp);
+            File.WriteAllBytes(Path.Combine(lib, "Egypt_1922.png"), img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+        }
+        // the library index with the flag's names (as the Flags workspace saves it)
+        File.WriteAllText(Path.Combine(root, "flags", FlagLibrary.IndexFile), System.Text.Json.JsonSerializer.Serialize(new List<FlagEntry> { new()
+        {
+            File = "Egypt/Egypt_1922.png", Name = "Egypt", Year = 1922, ShortEn = "Egypt", ShortAr = "مصر",
+            OfficialEn = "Kingdom of Egypt", OfficialAr = "المملكة المصرية",
+        } }));
+        AppSettings.Dir = root;
+        var vm = new MainWindowViewModel();
+        vm.SetLibraryFolder(Path.Combine(root, "flags"));
+        vm.SelectToolByKey("G");
+        vm.ShowFlags();
+        vm.PickedFlag = vm.FlagCards[0];
+        vm.FlagHeight = 100;
+        // the demo map: land #ABA194 around (7000, 3000), open sea at (1000, 1000)
+        vm.PointerDown(7000, 3000, false, KeyModifiers.None); vm.PointerUp();
+        var land = vm.SelectedLayer!;
+        Check(land.Flag!.Color == SKColor.Parse("#ABA194"), $"placing a flag learns the land colour under it ({land.Flag.Color})");
+        vm.PointerDown(1000, 1000, false, KeyModifiers.None); vm.PointerUp();
+        var wet = vm.SelectedLayer!;
+        Check(wet.Flag!.Color == null, "a flag in the sea learns nothing");
+        // drag it onto land: the colour follows
+        vm.PointerDown(1000, 1000, false, KeyModifiers.None);
+        vm.PointerDrag(6500, 3500);
+        vm.PointerUp();
+        Check(wet.Flag.Color == SKColor.Parse("#ABA194"), $"moving a flag onto land learns its colour ({wet.Flag.Color})");
+        vm.UndoCommand.Execute(null);
+
+        // the Nations list
+        Check(vm.Nations.Count == 0, "the list is only built when it is shown");
+        vm.ShowNations = true;
+        Check(vm.Nations.Count == 2 && vm.NationCount == "2 flags", $"Nations lists both flags ({vm.Nations.Count}, {vm.NationCount})");
+        Check(vm.Nations.Count(r => r.HasColor) == 1 && vm.Nations.First(r => r.HasColor).Hex == "#ABA194", "rows carry the territory colour");
+        Check(vm.Nations.All(r => r.Thumb != null && r.Era == "1945" && r.Name == "Egypt"), "rows have a mini flag, the name and the era");
+        vm.NationFilter = "aba194";
+        Check(vm.Nations.Count == 1 && vm.NationCount == "1 of 2 flags", "search finds a colour code");
+        vm.NationFilter = "مصر";
+        Check(vm.Nations.Count == 2, "search finds Arabic names");
+        vm.NationFilter = "france";
+        Check(vm.Nations.Count == 0, "search for another nation finds nothing");
+        vm.ClearNationFilterCommand.Execute(null);
+        double cx = 0, cy = 0;
+        vm.CenterRequested += (x, y) => { cx = x; cy = y; };
+        vm.SelectToolByKey("B");
+        vm.GoToNation(land);
+        Check(vm.SelectedLayer == land && vm.SelectedTool.Kind == ToolKind.Flag && vm.Overlay?.Frame != null, "clicking a row selects the flag with the Flag tool");
+        Check(Math.Abs(cx - 7000) <= 1 && Math.Abs(cy - 3000) <= 1, $"and centres the view on it ({cx}, {cy})");
+        Check(vm.Nations.Single(r => r.IsCurrent).Node == land, "its row is marked");
+
+        // right-click a flag on the map: selected, menu asked for
+        LayerNode? menuFor = null;
+        vm.FlagMenuRequested += n => menuFor = n;
+        vm.PointerDown(1000, 1000, true, KeyModifiers.None); vm.PointerUp();
+        Check(menuFor == wet && vm.SelectedLayer == wet, "right-click on a flag selects it and opens its menu");
+        menuFor = null;
+        vm.PointerDown(12000, 7000, true, KeyModifiers.None); vm.PointerUp();
+        Check(menuFor == null, "right-click on empty map opens no flag menu");
+
+        // names: country / official / acronym
+        Check(vm.NameKindOf(land.Flag) == "short", "a new flag shows its country name");
+        vm.SetFlagNameKind(land, "official");
+        Check(land.Flag.NameEn == "Kingdom of Egypt" && land.Flag.NameAr == "المملكة المصرية" && vm.NameKindOf(land.Flag) == "official", "switch one flag to its official state name");
+        Check(vm.Nations.Any(r => r.Name == "Kingdom of Egypt"), "the list follows the new name");
+        vm.SetFlagNameKind(land, "acronym");
+        Check(land.Flag.NameEn == "Kingdom of Egypt", "no acronym in the library: nothing changes");
+        vm.UndoCommand.Execute(null);
+        Check(land.Flag.NameEn == "Egypt" && land.Flag.NameAr == "مصر", "undo brings the country name back");
+        var steps = vm.Document.History.Done.Count;
+        vm.AllNamesKindCommand.Execute("official");
+        Check(land.Flag.NameEn == "Kingdom of Egypt" && wet.Flag.NameEn == "Kingdom of Egypt" && vm.Document.History.Done.Count == steps + 1, "All names: Official renames every flag in one step");
+        vm.IsArabic = true;
+        Check(vm.Nations.All(r => r.Name == "المملكة المصرية"), "AR shows the Arabic names in the list");
+        vm.IsEnglish = true;
+        vm.AllNamesKindCommand.Execute("short");
+        Check(land.Flag.NameEn == "Egypt" && wet.Flag.NameEn == "Egypt", "All names: Country switches back");
+
+        // paint with its colour
+        vm.UseNationColor(land);
+        Check(vm.PrimaryColor == Avalonia.Media.Color.Parse("#ABA194"), "Paint with its colour sets the primary colour");
+
+        // repaint the territory, read again
+        var map = vm.Document.AllNodes().First(n => n.Role == LayerRole.EraMap).Pixels!;
+        Fill(map, SKRectI.Create(6800, 2800, 400, 400), SKColor.Parse("#C84B3C"));
+        vm.RelearnNationColor(land);
+        Check(land.Flag.Color == SKColor.Parse("#C84B3C"), "Read its colour again sees the repainted land");
+
+        // a flag in a hidden era keeps its own era's colour
+        vm.CloneEraCommand.Execute(null);
+        var newEra = vm.ActiveEra!;
+        var oldEra = vm.EraLayers.First(e => e != newEra);
+        var newMap = newEra.Children.First(n => n.Role == LayerRole.EraMap).Pixels!;
+        Fill(newMap, SKRectI.Create(6800, 2800, 400, 400), SKColor.Parse("#4A6B4E"));
+        var cloned = newEra.Children.First(n => n.Flag != null && n.Flag.Rect == land.Flag.Rect);
+        vm.ShowNations = false; vm.ShowNations = true; // reopening reads every flag again
+        Check(cloned.Flag!.Color == SKColor.Parse("#4A6B4E") && land.Flag.Color == SKColor.Parse("#C84B3C"),
+            $"each era's flags read their own era's map ({cloned.Flag.Color}, {land.Flag.Color}, old era shown: {oldEra.IsVisible})");
+        Check(vm.Nations.Count == 4 && vm.Nations[0].Era == newEra.Name, $"newest era listed first ({vm.Nations.Count}, {vm.Nations[0].Era})");
+
+        // delete
+        vm.DeleteFlag(wet);
+        Check(!vm.Document.AllNodes().Contains(wet) && vm.Nations.Count == 3, "Delete flag removes it from the map and the list");
+
+        // saved in the map
+        var path = Path.Combine(root, "n.midad");
+        DocumentIO.SaveMidad(vm.Document, path);
+        using var back = DocumentIO.LoadMidad(path);
+        var colours = back.AllNodes().Where(n => n.Flag != null).Select(n => n.Flag!.Color).ToList();
+        Check(colours.Contains(SKColor.Parse("#C84B3C")) && colours.Contains(SKColor.Parse("#4A6B4E")), "territory colours are saved in the .midad");
+        Directory.Delete(root, true);
         return fails;
     }
 }
