@@ -19,6 +19,8 @@ public static class Icons
     public static Geometry Picker { get; } = P("M13.6,2.4 C12.8,1.6 11.6,1.6 10.8,2.4 L8.8,4.4 L11.6,7.2 L13.6,5.2 C14.4,4.4 14.4,3.2 13.6,2.4 Z M7.6,3.6 L12.4,8.4 M9.6,6.4 L3.4,12.6 L2.2,14.6 L1.4,13.8 L3.4,12.6");
     public static Geometry Curve { get; } = P("M2.5,12.5 C5.5,1.5 10.5,14.5 13.5,3.5 M2.5,11 A1.5,1.5 0 1,1 2.5,14 A1.5,1.5 0 1,1 2.5,11 Z M13.5,2 A1.5,1.5 0 1,1 13.5,5 A1.5,1.5 0 1,1 13.5,2 Z");
     public static Geometry Move { get; } = P("M8,1.5 L8,14.5 M1.5,8 L14.5,8 M6,3.5 L8,1.5 L10,3.5 M6,12.5 L8,14.5 L10,12.5 M3.5,6 L1.5,8 L3.5,10 M12.5,6 L14.5,8 L12.5,10");
+    /// <summary>Label nations: a curved baseline under a letter T (HOI4-style curved state names).</summary>
+    public static Geometry LabelNations { get; } = P("M1.5,13.5 C5,9.5 11,9.5 14.5,13.5 M4.5,2.5 L11.5,2.5 M8,2.5 L8,9");
     public static Geometry Text { get; } = P("M2.5,4 L2.5,2.5 L13.5,2.5 L13.5,4 M8,2.5 L8,13.5 M5.5,13.5 L10.5,13.5");
     public static Geometry Flag { get; } = P("M3.5,14.5 L3.5,1.5 M3.5,2.5 L12.5,2.5 L10.5,5.5 L12.5,8.5 L3.5,8.5");
 

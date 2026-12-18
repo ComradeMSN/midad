@@ -180,6 +180,8 @@ public partial class MainWindowViewModel
         if (kind == LabelDragKind.None || _labelNode is not { Labels: { } list } node || _labelListStart is not { } start) return;
         var now = LabelsCommand.Snapshot(list);
         if (SameLabels(start, now)) return;
+        if (SelectedLabel is { } moved) { moved.Auto = false; now = LabelsCommand.Snapshot(list); }
+        _fitLabelId = null; // moved / bent by hand: typing no longer refits it
         if (_labelIsNew) return; // not in the history yet: the first letters typed make it one step
         var name = kind switch { LabelDragKind.Move => "Move Label", LabelDragKind.Scale => "Resize Label", _ => "Bend Label" };
         Document.History.Push(new LabelsCommand(name, list, start, now, () => LabelsUndone(node)));
@@ -202,7 +204,7 @@ public partial class MainWindowViewModel
 
     private void SelectLabel(LayerNode? node, MapLabel? l)
     {
-        if (l?.Id != _labelId) DropEmptyNewLabel();
+        if (l?.Id != _labelId) { DropEmptyNewLabel(); _fitLabelId = null; }
         _labelNode = node;
         _labelId = l?.Id;
         if (node != null && SelectedLayer != node) SelectedLayer = node;
@@ -254,10 +256,27 @@ public partial class MainWindowViewModel
         _labelNode = node;
         _labelId = l.Id;
         if (SelectedLayer != node) SelectedLayer = node;
-        RenderLabels(node, LabelRender.Bounds(l, style, IsArabic));
+        // inside a selection (per the user: wand a country or an exclave, then click it): fitted to that piece
+        FitNewLabelToSelection(l, x, y);
+        var fitted = _fitLabelId == l.Id;
+        if (fitted && (l.TextEn.Length > 0 || l.TextAr.Length > 0))
+        {
+            // named from the flag on that land: it is a step right away (typing still renames it)
+            string en = l.TextEn, ar = l.TextAr;
+            l.TextEn = l.TextAr = "";
+            if (en.Length > 0) SetLabelText(en, arabic: false);
+            if (ar.Length > 0) SetLabelText(ar, arabic: true);
+            SyncLabelBar();
+            UpdateLabelOverlay();
+            StatusMessage = $"Label {l.TextFor(IsArabic)} fitted to the selected land (named from its flag): drag its handles to adjust, or type to rename";
+            LabelTextFocusRequested?.Invoke(IsArabic);
+            return;
+        }
+        RenderLabels(node, LabelRender.Bounds(l, StyleOf(l.Group), IsArabic));
         SyncLabelBar();
         UpdateLabelOverlay();
-        StatusMessage = "New label: type its name in the top bar (English and Arabic), then Enter";
+        StatusMessage = fitted ? "New label fitted to the selected land: type its name in the top bar (it keeps fitting while you type), then Enter"
+            : "New label: type its name in the top bar (English and Arabic), then Enter";
         LabelTextFocusRequested?.Invoke(IsArabic);
     }
 
@@ -274,6 +293,8 @@ public partial class MainWindowViewModel
         if (_labelIsNew) startList.RemoveAll(x => x.Id == l.Id);
         var before = LabelRender.Bounds(l, StyleOf(l.Group), IsArabic);
         if (arabic) l.TextAr = value; else l.TextEn = value;
+        l.Auto = false;
+        RefitWhileTyping(l);
         RenderLabels(node, Union(before, LabelRender.Bounds(l, StyleOf(l.Group), IsArabic)));
         var now = LabelsCommand.Snapshot(list);
         if (_labelIsNew)
@@ -324,6 +345,7 @@ public partial class MainWindowViewModel
         var startList = LabelsCommand.Snapshot(list);
         var before = LabelRender.Bounds(l, StyleOf(l.Group), IsArabic);
         change(l);
+        l.Auto = false;
         RenderLabels(node, Union(before, LabelRender.Bounds(l, StyleOf(l.Group), IsArabic)));
         if (!_labelIsNew) MergeLabelStep(name, list, node, startList, LabelsCommand.Snapshot(list));
         AfterEdit(name);

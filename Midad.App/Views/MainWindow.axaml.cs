@@ -139,6 +139,7 @@ public partial class MainWindow : Window
                 case Key.N when shift: vm.NewLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.Y when shift: vm.CloneEraCommand.Execute(null); e.Handled = true; break;
+                case Key.L when shift: vm.LabelNationsCommand.Execute(null); e.Handled = true; break;
                 case Key.A when shift: vm.PinAlignCommand.Execute(null); e.Handled = true; break;
                 case Key.F when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.FitToMapCommand.Execute(null); e.Handled = true; break;
                 case Key.C when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.ResizeFromCentre = !vm.ResizeFromCentre; vm.StatusMessage = vm.ResizeFromCentre ? "Resize from the centre: on" : "Resize from the centre: off"; e.Handled = true; break;
@@ -456,6 +457,11 @@ public partial class MainWindow : Window
         items.Add(Item(hex != null ? $"Paint with its colour ({hex})" : "Paint with its colour (none found)", () => vm.UseNationColor(n), hex != null,
             "The territory colour under this flag becomes the paint colour"));
         items.Add(Item("Read its colour again", () => vm.RelearnNationColor(n), tip: "After repainting the map: read the territory colour under the flag again (borders, sea and empty pixels are skipped)"));
+        items.Add(new Separator());
+        var labels = f.Color is { } lc ? vm.NationLabelCount(MainWindowViewModel.EraOfNode(n.Node), lc) : 0;
+        items.Add(Item(labels > 0 ? "Label its land again" : "Label its land", () => _ = vm.LabelNation(n), f.Color != null,
+            "A curved name on this nation's land (all land of its colour in this era; big exclaves get their own). Labels you moved or bent stay"));
+        items.Add(Item(labels > 0 ? $"Remove its labels ({labels})" : "Remove its labels", () => vm.RemoveNationLabels(n), labels > 0));
         items.Add(new Separator());
         items.Add(Item("Delete flag", () => vm.DeleteFlag(n)));
         return new ContextMenu { ItemsSource = items, Placement = PlacementMode.Pointer };

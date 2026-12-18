@@ -10,7 +10,8 @@ using SkiaSharp;
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
 var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool()
-    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool() + AnnexTests.Whole();
+    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool() + AnnexTests.Whole()
+    + StateLabelTests.Engine() + StateLabelTests.Tool();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -1368,6 +1369,233 @@ static class AnnexTests
             vm.PointerDown(700, 150, false, KeyModifiers.None); vm.PointerDrag(900, 180); vm.PointerDrag(950, 300); vm.PointerDrag(700, 330); vm.PointerUp();
             Save(layer, "after.png");
         }
+        return fails;
+    }
+}
+
+/// <summary>Automatic curved state labels (Phase 4): land pieces, curve fitting, Label nations, fitting by hand.</summary>
+static class StateLabelTests
+{
+    private static int fails;
+    private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+
+    public static readonly SKColor Sea = SKColor.Parse("#34587C"), Chile = SKColor.Parse("#C84B3C"), Ottoman = SKColor.Parse("#4A6B4E"),
+        France = SKColor.Parse("#5B7DB8"), Prussia = SKColor.Parse("#8E8E8E"), Lux = SKColor.Parse("#D4AF37"), Ussr = SKColor.Parse("#B03030");
+
+    /// <summary>2400 x 1400: a long thin diagonal Chile, a crescent Ottoman Empire, round France, Prussia with an exclave
+    /// (13% of its main land) and a speck, tiny Luxembourg, a big USSR; 3 px black borders.</summary>
+    public static void Draw(TileBuffer m)
+    {
+        m.DrawRegion(SKRectI.Create(0, 0, m.Width, m.Height), cv =>
+        {
+            cv.Clear(Sea);
+            using var p = new SKPaint { IsAntialias = false };
+            using var border = new SKPaint { IsAntialias = false, Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 3 };
+            void Shape(SKPath path, SKColor c) { p.Color = c; cv.DrawPath(path, p); cv.DrawPath(path, border); }
+            var chile = new SKPath(); chile.MoveTo(100, 100); chile.LineTo(160, 90); chile.LineTo(420, 1250); chile.LineTo(360, 1270); chile.Close(); Shape(chile, Chile);
+            var ot = new SKPath(); ot.MoveTo(600, 500); ot.QuadTo(1000, 100, 1400, 500); ot.LineTo(1400, 650); ot.QuadTo(1000, 300, 600, 650); ot.Close(); Shape(ot, Ottoman);
+            var fr = new SKPath(); fr.AddCircle(800, 1000, 220); Shape(fr, France);
+            var pr = new SKPath(); pr.AddRect(new SKRect(1100, 800, 1500, 1050)); Shape(pr, Prussia);
+            var pr2 = new SKPath(); pr2.AddRect(new SKRect(1600, 820, 1760, 900)); Shape(pr2, Prussia);
+            var pr3 = new SKPath(); pr3.AddRect(new SKRect(1550, 1100, 1565, 1110)); Shape(pr3, Prussia);
+            var lx = new SKPath(); lx.AddRect(new SKRect(1050, 1150, 1080, 1170)); Shape(lx, Lux);
+            var su = new SKPath(); su.MoveTo(1500, 80); su.LineTo(2350, 80); su.LineTo(2350, 700); su.LineTo(2000, 760); su.LineTo(1800, 500); su.LineTo(1550, 520); su.Close(); Shape(su, Ussr);
+        });
+    }
+
+    /// <summary>Points along a label's curve (the quadratic through its middle handle).</summary>
+    private static IEnumerable<SKPoint> Along(float[] c, int n = 24)
+    {
+        SKPoint a = new(c[0], c[1]), m = new(c[2], c[3]), b = new(c[4], c[5]);
+        var ctrl = new SKPoint(2 * m.X - (a.X + b.X) / 2, 2 * m.Y - (a.Y + b.Y) / 2);
+        for (var i = 0; i <= n; i++)
+        {
+            var t = i / (float)n;
+            yield return new SKPoint((1 - t) * (1 - t) * a.X + 2 * (1 - t) * t * ctrl.X + t * t * b.X, (1 - t) * (1 - t) * a.Y + 2 * (1 - t) * t * ctrl.Y + t * t * b.Y);
+        }
+    }
+
+    public static int Engine()
+    {
+        fails = 0;
+        var m = new TileBuffer(2400, 1400);
+        Draw(m);
+        RenderLayer[] layers = [new RenderLayer(m, 255, SKBlendMode.SrcOver)];
+        SKColor[] cols = [Chile, Ottoman, France, Prussia, Lux, Ussr];
+        var masks = StateLabels.ColorMasks(layers, 2400, 1400, SKColors.Transparent, cols);
+        var pieces = masks.Select(k => StateLabels.Components(k)).ToArray();
+        Check(pieces[3].Count == 3, $"Prussia has 3 pieces ({pieces[3].Count})");
+        Check(StateLabels.Significant(pieces[3], 0.15).Count == 1 && StateLabels.Significant(pieces[3], 0.10).Count == 2,
+            "the exclave (13% of the main land) is labelled from 10%, not from 15%; the speck never");
+        Check(pieces[5].Count == 1 && pieces[5][0].Area > 400_000, "USSR is one piece");
+        foreach (var (y, x0, x1) in pieces[2][0].Runs.Take(50)) if (PaintEngine.Sample(m, x0, y) != France || PaintEngine.Sample(m, x1 - 1, y) != France) { Check(false, "runs hold only France's pixels"); break; }
+        // diagonal touch: two squares meeting at one corner are two pieces (4-connected)
+        var diag = new SelectionMask(100, 100);
+        for (var y = 10; y < 20; y++) diag.SetSpan(10, 19, y);
+        for (var y = 20; y < 30; y++) diag.SetSpan(20, 29, y);
+        Check(StateLabels.Components(diag).Count == 2, "pieces touching only at a corner stay apart");
+        // runs across tile edges
+        var wide = new SelectionMask(1500, 10);
+        wide.SetSpan(100, 1400, 5);
+        var w1 = StateLabels.Components(wide);
+        Check(w1.Count == 1 && w1[0].Runs.Count == 1 && w1[0].Area == 1301, $"a run across tiles is one run ({w1.Count}, {w1.FirstOrDefault()?.Runs.Count})");
+
+        var style = LabelStyle.DefaultFor(LabelGroup.States);
+        LabelFit? FitOf(int i, string name, IReadOnlyList<SKRectI>? obst = null) =>
+            StateLabels.Fit(pieces[i][0], LabelRender.TextWidth(name, style), (float)style.Size, null, obst);
+        foreach (var (i, name) in new[] { (0, "CHILE"), (1, "OTTOMAN EMPIRE"), (2, "FRANCE"), (3, "PRUSSIA"), (5, "SOVIET UNION") })
+        {
+            var f = FitOf(i, name);
+            Check(f != null && f.FontPx >= 20, $"{name} gets a label ({f?.FontPx:F0} px)");
+            if (f == null) continue;
+            var piece = pieces[i][0];
+            Check(Along(f.Curve).All(p => piece.Contains((int)p.X, (int)p.Y)), $"{name}: the whole curve lies on its land");
+            // the text (fill 80%) is at most the curve's length; the clearance around it is land too
+            var len = Along(f.Curve, 64).Zip(Along(f.Curve, 64).Skip(1), (a, b) => SKPoint.Distance(a, b)).Sum();
+            var text = LabelRender.TextWidth(name, style) * f.Scale / 100;
+            Check(text <= len * 0.81 + 1 && text >= len * 0.6, $"{name}: the text fills about 80% of the curve ({text:F0} of {len:F0})");
+        }
+        var ch = FitOf(0, "CHILE")!;
+        Check(Math.Abs(ch.Curve[5] - ch.Curve[1]) > 2 * Math.Abs(ch.Curve[4] - ch.Curve[0]), "Chile's label runs along the country (steep)");
+        Check(ch.Curve[3] > 450 && ch.Curve[3] < 900, $"...near its middle ({ch.Curve[3]:F0})");
+        var fr = FitOf(2, "FRANCE")!;
+        Check(Math.Abs(fr.Curve[5] - fr.Curve[1]) < 3 && Math.Abs(fr.Curve[3] - fr.Curve[1]) < 3, "round France gets a level, straight label");
+        var ot = FitOf(1, "OTTOMAN EMPIRE")!;
+        Check(ot.Curve[3] < ot.Curve[1] - 30, $"the crescent's label bows with it ({ot.Curve[1]:F0} {ot.Curve[3]:F0})");
+        Check(Math.Abs(ot.Curve[0] + ot.Curve[4] - 2000) < 60, "...centred on it");
+        Check(StateLabels.Fit(pieces[4][0], LabelRender.TextWidth("LUXEMBOURG", style), (float)style.Size) == null, "tiny Luxembourg is too small for a label");
+        // a flag in the middle of France: the label moves off it
+        var flag = SKRectI.Create(760, 970, 80, 60);
+        var fr2 = FitOf(2, "FRANCE", [flag])!;
+        var mid = new SKPoint(fr2.Curve[2], fr2.Curve[3]);
+        Check(Along(fr2.Curve).All(p => !flag.Contains((int)p.X, (int)p.Y)) && Math.Abs(mid.Y - 1000) > 40, $"the label steers around a flag ({mid})");
+
+        // speed: a 16000 x 8000 map with a big country
+        var big = new TileBuffer(16000, 8000);
+        big.DrawRegion(SKRectI.Create(0, 0, 16000, 8000), cv =>
+        {
+            cv.Clear(Sea);
+            using var p = new SKPaint { IsAntialias = false, Color = Ussr };
+            var path = new SKPath(); path.MoveTo(7000, 500); path.LineTo(15500, 600); path.LineTo(15000, 4000); path.LineTo(9000, 4500); path.LineTo(7200, 3000); path.Close();
+            cv.DrawPath(path, p);
+        });
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var bm = StateLabels.ColorMasks([new RenderLayer(big, 255, SKBlendMode.SrcOver)], 16000, 8000, SKColors.Transparent, [Ussr, Chile]);
+        var t1 = sw.ElapsedMilliseconds;
+        var bp = StateLabels.Components(bm[0]);
+        var t2 = sw.ElapsedMilliseconds;
+        var bf = StateLabels.Fit(bp[0], LabelRender.TextWidth("SOVIET UNION", style), (float)style.Size);
+        Console.WriteLine($"     16000 x 8000: masks {t1} ms, pieces {t2 - t1} ms, fit {sw.ElapsedMilliseconds - t2} ms, font {bf?.FontPx:F0} px");
+        Check(bf != null && bf.FontPx > 300 && sw.ElapsedMilliseconds < 8000, "a 16K map's big country is labelled quickly and large");
+        return fails;
+    }
+
+    public static int Tool()
+    {
+        fails = 0;
+        var root = Path.Combine(Path.GetTempPath(), "statelabels-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(root);
+        AppSettings.Dir = root;
+        var doc = new CanvasDocument(2400, 1400) { Background = SKColors.White };
+        var era = new LayerNode("1939", LayerRole.EraFolder, Avalonia.Media.Colors.Transparent);
+        var map = new LayerNode("Political", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
+        Draw(map.Pixels);
+        using var bmp = new SKBitmap(60, 40); bmp.Erase(SKColors.Red);
+        using var img = SKImage.FromBitmap(bmp);
+        var pic = new FlagPicture(img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+        PlacedFlag Flag(int cx, int cy, string en, string ar, SKColor? c) => new(pic) { Rect = SKRectI.Create(cx - 15, cy - 10, 30, 20), NameEn = en, NameAr = ar, Color = c };
+        var flags = new LayerNode("Flags", LayerRole.Flags, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer(),
+            PlacedFlags = [Flag(130, 250, "Chile", "تشيلي", Chile), Flag(1000, 330, "Ottoman Empire", "الدولة العثمانية", Ottoman),
+                           Flag(700, 1000, "France", "فرنسا", France), Flag(1300, 850, "Prussia", "بروسيا", Prussia),
+                           Flag(1065, 1160, "Luxembourg", "لوكسمبورغ", Lux), Flag(2200, 200, "Soviet Union", "الاتحاد السوفيتي", null)] };
+        era.Children.Add(flags);
+        era.Children.Add(map);
+        doc.Eras.Add(era);
+        doc.Layer = map.Pixels;
+        doc.RebuildStack();
+        var file = Path.Combine(root, "t.midad");
+        DocumentIO.SaveMidad(doc, file);
+        var vm = new MainWindowViewModel();
+        void Wait(Task t) { using var cts = new CancellationTokenSource(); t.ContinueWith(_ => cts.Cancel()); Avalonia.Threading.Dispatcher.UIThread.MainLoop(cts.Token); }
+        void Settle() { for (var i = 0; i < 400; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); if (!vm.IsBusy && i > 5) break; } }
+        Wait(vm.OpenAsync(file));
+        var e = vm.EraLayers[0];
+        var steps = vm.Document.History.Done.Count;
+        Wait(vm.LabelNationsCommand.ExecuteAsync(null));
+        var labelsNode = e.Children.FirstOrDefault(c => c.Labels != null);
+        Check(labelsNode != null && e.Children[0] == labelsNode, "Label nations makes a Labels layer at the top of the era");
+        var labels = labelsNode?.Labels ?? [];
+        string Names() => string.Join(", ", labels.Select(l => l.TextEn));
+        Check(labels.Count == 5 && labels.All(l => l.IsCurved && l.Auto && l.Group == LabelGroup.States), $"5 curved labels: every nation but tiny Luxembourg ({Names()})");
+        Check(labels.Any(l => l.TextEn == "Soviet Union" && l.TextAr == "الاتحاد السوفيتي"), "a flag without a colour learns it first; names in ENG and AR");
+        Check(labels.First(l => l.TextEn == "France").Nation == "#5B7DB8", "labels remember their nation's colour");
+        Check(vm.StatusMessage.Contains("Luxembourg") && vm.StatusMessage.Contains("too small"), $"status names the nation too small ({vm.StatusMessage})");
+        Check(vm.Document.History.Done.Count == steps + 1, "one undo step");
+        Check(labelsNode!.Pixels!.TileCount > 0, "the labels are drawn");
+        // exclaves from 10%: Prussia's exclave gets its own label
+        vm.ExclaveShare = 10;
+        Wait(vm.LabelNationsCommand.ExecuteAsync(null));
+        Check(labels.Count == 6 && labels.Count(l => l.TextEn == "Prussia") == 2, $"labelling again from 10%: the exclave too, nothing doubled ({Names()})");
+        vm.UndoCommand.Execute(null);
+        Check(labels.Count == 5, "Ctrl+Z brings the previous labels back");
+        vm.RedoCommand.Execute(null);
+        // a label moved by hand stays when labelling again
+        vm.SelectToolByKey("T");
+        var fr = labels.First(l => l.TextEn == "France");
+        var id = fr.Id;
+        vm.PointerDown(fr.Curve![2], fr.Curve[3], false, KeyModifiers.None);
+        vm.PointerDrag(fr.Curve[2] + 5, fr.Curve[3] + 30);
+        vm.PointerUp();
+        Check(!fr.Auto, "a label dragged by hand is no longer automatic");
+        Wait(vm.LabelNationsCommand.ExecuteAsync(null));
+        Check(labels.Count(l => l.TextEn == "France") == 1 && labels.Any(l => l.Id == id), $"labelling again keeps it, and adds no second France ({Names()})");
+        Check(vm.StatusMessage.Contains("by hand"), $"status says so ({vm.StatusMessage})");
+        // remove a nation's labels (flag menu)
+        var fl = e.Children.First(c => c.PlacedFlags != null);
+        vm.RemoveNationLabels(new FlagRef(fl, fl.PlacedFlags!.First(f => f.NameEn == "Prussia")));
+        Check(labels.All(l => l.TextEn != "Prussia"), "Remove its labels removes both of Prussia's labels");
+        vm.UndoCommand.Execute(null);
+        Check(labels.Count(l => l.TextEn == "Prussia") == 2, "...undoable");
+        // label one nation only
+        vm.RemoveNationLabels(new FlagRef(fl, fl.PlacedFlags!.First(f => f.NameEn == "Chile")));
+        Wait(vm.LabelNation(new FlagRef(fl, fl.PlacedFlags!.First(f => f.NameEn == "Chile"))));
+        Check(labels.Count(l => l.TextEn == "Chile") == 1 && labels.Count == 6, $"Label its land: only that nation ({Names()})");
+
+        // by hand: wand the Ottoman land, Text tool, click inside it: fitted and named from its flag
+        vm.RemoveNationLabels(new FlagRef(fl, fl.PlacedFlags!.First(f => f.NameEn == "Ottoman Empire")));
+        vm.SelectToolByKey("W");
+        vm.PointerDown(700, 520, false, KeyModifiers.None); vm.PointerUp(); Settle();
+        vm.EnterPressed();
+        Check(vm.HasSelection, "the wand selected the Ottoman land");
+        vm.SelectToolByKey("T");
+        steps = vm.Document.History.Done.Count;
+        vm.PointerDown(1300, 480, false, KeyModifiers.None); vm.PointerUp();
+        var hand = vm.SelectedLabel;
+        Check(hand != null && hand.TextEn == "Ottoman Empire" && hand.TextAr == "الدولة العثمانية" && hand.IsCurved && hand.Nation == "#4A6B4E",
+            $"a click inside the selection makes a fitted label named from the flag ({hand?.TextEn}, {hand?.IsCurved})");
+        Check(hand != null && Math.Abs(hand.Curve![0] + hand.Curve[4] - 2000) < 80 && hand.Scale > 100, "...spanning the crescent, not where it was clicked");
+        Check(vm.Document.History.Done.Count == steps + 1 && vm.Document.History.Last?.Name == "Add Label", "one Add Label step");
+        // typing a longer name refits it
+        var s0 = hand!.Scale;
+        vm.LabelTextEn = "The Sublime Ottoman State";
+        Check(hand.Scale < s0, $"typing a longer name refits the label smaller ({s0:F0} to {hand.Scale:F0})");
+        // Fit with no selection: a label moved off-centre comes back
+        vm.DeselectCommand.Execute(null);
+        vm.EnterPressed();
+        var ch = labels.First(l => l.TextEn == "Chile");
+        vm.PointerDown(ch.Curve![2], ch.Curve[3], false, KeyModifiers.None);
+        vm.PointerDrag(ch.Curve[2] + 2, ch.Curve[3] + 200);
+        vm.PointerUp();
+        var movedY = ch.Curve![3];
+        Wait(vm.FitLabelCommand.ExecuteAsync(null));
+        Check(Math.Abs(ch.Curve![3] - movedY) > 100 && Along(ch.Curve).All(p => PaintEngine.Sample(map.Pixels!, (int)p.X, (int)p.Y) == Chile), $"Fit puts a moved label back on its land ({movedY:F0} to {ch.Curve[3]:F0})");
+        // saved and opened again: nation and automatic marks kept
+        var file2 = Path.Combine(root, "t2.midad");
+        Wait(vm.SaveAsync(file2));
+        var vm2 = new MainWindowViewModel();
+        Wait(vm2.OpenAsync(file2));
+        var l2 = vm2.EraLayers[0].Children.First(c => c.Labels != null).Labels!;
+        Check(l2.Count == labels.Count && l2.Any(l => l.Auto && l.Nation == "#8E8E8E") && l2.Any(l => !l.Auto && l.Nation == "#5B7DB8"), ".midad keeps each label's nation and automatic mark");
         return fails;
     }
 }

@@ -447,4 +447,6 @@ public sealed class MapSettings
     public double? FlagTextPct { get; set; }
     /// <summary>Label group styles (Text tool); a group missing here uses its default.</summary>
     public Dictionary<LabelGroup, LabelStyle>? LabelStyles { get; set; }
+    /// <summary>Label nations: a nation's other pieces of land get a label too when they are at least this % of its largest.</summary>
+    public double? ExclavePct { get; set; }
 }
