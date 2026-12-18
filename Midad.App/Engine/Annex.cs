@@ -213,15 +213,16 @@ public static unsafe class Annex
     /// Returns the annexed and dissolved pixel counts.
     /// </summary>
     public static (long annexed, long dissolved) FinishBrush(TileBuffer layer, SelectionMask line, SKColor nation, SKColor border,
-        bool dissolve, TileEditSession session)
+        bool dissolve, TileEditSession session, double tolerance = 0, SelectionMask? clip = null)
     {
         int w = layer.Width, h = layer.Height;
         var nationArgb = Argb(nation);
+        var borderArgb = Argb(border);
         var reader = new Reader(layer);
-        var skips = BrushSkips(Argb(border), nationArgb);
+        var skips = BrushSkips(borderArgb, nationArgb);
+        var limit = FloodFill.Limit(tolerance);
 
-        // The land beside the new border, one part per connected area of one colour.
-        var parts = new List<(uint color, SelectionMask mask, long size)>();
+        // The land beside the new border, one part per connected area of one colour (Tolerance as the bucket's).
         var seeds = new List<(int x, int y, uint c)>();
         ForEachEdge(line, (x, y) =>
         {
@@ -232,32 +233,101 @@ public static unsafe class Annex
                 if (!skips(c)) seeds.Add((nx, ny, c));
             }
         });
+        // parts of one country (same colour, within tolerance) form a group
+        var groups = new List<(uint color, List<(SelectionMask mask, long size)> parts)>();
         foreach (var (x, y, c) in seeds)
         {
-            if (parts.Any(p => p.color == c && p.mask.Get(x, y))) continue;
-            var m = FloodFill.Find(layer, x, y, 0, true, 0, false);
-            parts.Add((c, m, m.CountPixels()));
+            if (groups.Any(g => g.parts.Any(p => p.mask.Get(x, y)))) continue;
+            var m = FloodFill.Find(layer, x, y, tolerance, true, 0, false);
+            if (clip != null) m = SelectionMask.Combine(clip, m, SelectionMode.Intersect);
+            if (m.IsEmpty) continue;
+            var g = groups.FirstOrDefault(g => FloodFill.Near(g.color, c, limit));
+            if (g.parts == null) groups.Add(g = (c, new()));
+            g.parts.Add((m, m.CountPixels()));
         }
 
+        // Parts next to the winner join it. A country cut in two that touches the winner on both sides
+        // keeps its largest part. Repeated, so a part that touches the winner only through another part
+        // just annexed (a line across two countries) joins too.
+        var keep = new HashSet<SelectionMask>();
+        var done = new HashSet<SelectionMask>();
         long annexed = 0, gone = 0;
-        foreach (var group in parts.GroupBy(p => p.color))
+        var firstPass = true;
+        while (true)
         {
-            // which parts lie next to the winner (worked out before anything is filled)
-            var found = group.Select(p => (p.mask, p.size, old: FindOldBorder(layer, p.mask, nationArgb, Argb(border)), touches: TouchedNation))
-                .ToList();
-            var take = found.Where(f => f.touches).ToList();
-            // a country the new border cuts in two that touches the winner on both sides: the largest part stays
-            if (take.Count == found.Count) take.Remove(take.MaxBy(f => f.size));
-            foreach (var (piece, size, old, _) in take)
+            var take = new List<(SelectionMask piece, long size, SelectionMask old)>();
+            foreach (var (_, list) in groups)
             {
+                var open = list.Where(p => !done.Contains(p.mask) && !keep.Contains(p.mask)).ToList();
+                // after the first pass (a line across two countries), the country's largest part always stays
+                if (!firstPass && list.Count > 1) open.Remove(list.MaxBy(p => p.size));
+                var found = open.Select(p => (p.mask, p.size, old: FindOldBorder(layer, p.mask, nationArgb, borderArgb), touches: TouchedNation)).ToList();
+                var touching = found.Where(f => f.touches).ToList();
+                // never the whole country: one part always stays (a line that cuts nothing off takes nothing)
+                if (touching.Count > 0 && !list.Any(p => keep.Contains(p.mask))
+                    && list.Count(p => done.Contains(p.mask)) + touching.Count == list.Count)
+                {
+                    var largest = touching.MaxBy(f => f.size);
+                    keep.Add(largest.mask);
+                    touching.Remove(largest);
+                }
+                take.AddRange(touching.Select(f => (f.mask, f.size, f.old)));
+            }
+            firstPass = false;
+            if (take.Count == 0) break;
+            foreach (var (piece, size, old) in take)
+            {
+                done.Add(piece);
                 PaintEngine.FillMask(layer, piece, nation, 1, erase: false, session);
                 annexed += size;
-                if (!dissolve || old.IsEmpty) continue;
-                gone += old.CountPixels();
-                PaintEngine.FillMask(layer, old, nation, 1, erase: false, session);
+                if (!dissolve) continue;
+                var o = clip != null ? SelectionMask.Combine(clip, old, SelectionMode.Intersect) : old;
+                if (o.IsEmpty) continue;
+                gone += o.CountPixels();
+                PaintEngine.FillMask(layer, o, nation, 1, erase: false, session);
             }
         }
         return (annexed, gone);
+    }
+
+    /// <summary>
+    /// The nearest place a new border may end on, within <paramref name="radius"/> of (x, y): a border pixel
+    /// (Border-Lock colours or the border colour), the nation's land, or the map's edge. Pixels of
+    /// <paramref name="line"/> itself do not count. Null when there is none.
+    /// </summary>
+    public static (int x, int y, double dist)? Anchor(TileBuffer layer, SelectionMask line, double x, double y, int radius, uint nation, uint borderColor)
+    {
+        int w = layer.Width, h = layer.Height;
+        var reader = new Reader(layer);
+        int cx = (int)Math.Floor(x), cy = (int)Math.Floor(y);
+        (int x, int y, double dist)? best = null;
+        for (var py = cy - radius; py <= cy + radius; py++)
+        for (var px = cx - radius; px <= cx + radius; px++)
+        {
+            var d = Math.Sqrt((px + 0.5 - x) * (px + 0.5 - x) + (py + 0.5 - y) * (py + 0.5 - y));
+            if (d > radius || (best != null && d >= best.Value.dist)) continue;
+            bool anchor;
+            if ((uint)px >= (uint)w || (uint)py >= (uint)h) anchor = true; // the map's edge
+            else if (line.Get(px, py)) anchor = false;
+            else
+            {
+                var c = FloodFill.Straight(reader.Get(px, py));
+                anchor = (c >> 24) >= 200 && (BorderLock.IsLocked(c) || Close(c, nation, NationSlack)
+                    || ((borderColor >> 24) >= 200 && Close(c, borderColor, BorderSlack)));
+            }
+            if (anchor) best = (Math.Clamp(px, 0, w - 1), Math.Clamp(py, 0, h - 1), d);
+        }
+        return best;
+    }
+
+    /// <summary>Colours that cannot be a nation: see-through, Border-Lock colours and the sea.</summary>
+    public static bool BadNation(uint c) => (c >> 24) < 200 || BorderLock.IsLocked(c) || Close(c, Sea, NationSlack);
+
+    /// <summary>Pixels a bucket annex click cannot start on: see-through, borders, the sea.</summary>
+    public static bool BadStart(TileBuffer layer, int x, int y, uint borderColor)
+    {
+        var c = FloodFill.Straight(new Reader(layer).Get(x, y));
+        return BadNation(c) || ((borderColor >> 24) >= 200 && Close(c, borderColor, BorderSlack));
     }
 
     /// <summary>Straight 0xAARRGGBB from an SKColor.</summary>
