@@ -271,7 +271,7 @@
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowBorderLock}" Spacing="3">
               <CheckBox Classes="compact" Content="Border-Lock" IsChecked="{Binding BorderLock}"
-                        ToolTip.Tip="Protects black (#000000) and red (#FF0000) borders, and the colours you add, from being painted or filled over. Even at 100% tolerance a fill stops at them; only Gap Jump crosses them." />
+                        ToolTip.Tip="Protects black (#000000) and red (#FF0000) borders, and the colours you add, from being painted or filled over, and keeps the Magic Wand inside them. Even at 100% tolerance a fill or a wand selection stops at them; only Gap Jump crosses them." />
               <ItemsControl ItemsSource="{Binding LockColors}" VerticalAlignment="Center">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>

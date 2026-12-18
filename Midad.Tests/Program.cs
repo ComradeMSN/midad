@@ -1257,6 +1257,21 @@ static class AnnexTests
         // clean corners: where the dissolved border met the new one, no lump (A | B line ends at the new line)
         Check(px(500, 140) == SKColors.Black && px(500, 160) == A && px(493, 150) == A, $"corner at the new border's end is clean ({px(500, 140)} {px(500, 160)} {px(493, 150)})");
 
+        // Magic Wand + Border-Lock (per the user): 100% tolerance selects the whole country inside its borders
+        Draw(layer);
+        layer.DrawRegion(SKRectI.Create(540, 200, 20, 20), cv => { using var p = new SKPaint { Color = SKColors.Empty, BlendMode = SKBlendMode.Src }; cv.DrawRect(540, 200, 20, 20, p); }); // uncoloured pixels inside B
+        vm.SelectToolByKey("W");
+        vm.BorderLock = true; vm.Tolerance = 100; vm.Contiguous = true; vm.GapJump = 0;
+        vm.PointerDown(550, 210, false, KeyModifiers.None); vm.PointerUp();
+        for (var i = 0; i < 300 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        var sel = vm.Selection;
+        Check(sel != null && sel.Get(550, 210) && sel.Get(650, 220) && !sel.Get(500, 220) && !sel.Get(450, 220) && !sel.Get(20, 20),
+            "wand + Border-Lock at 100%: the see-through hole and all of B, never its border, A or the sea");
+        vm.EnterPressed(); vm.Document.History.Undo();
+        vm.Tolerance = 0;
+        vm.SelectToolByKey("B"); vm.PatternIndex = 2;
+        Draw(layer);
+
         // right click (per the user): the border in Secondary, the winner in Primary
         Draw(layer);
         (vm.PrimaryColor, vm.SecondaryColor) = (vm.SecondaryColor, vm.PrimaryColor);
