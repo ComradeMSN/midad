@@ -438,9 +438,49 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.DeleteFlag(card);
     }
 
+    private Point? _cardDragStart;
+    private bool _cardDragging;
+
+    /// <summary>Where the pointer is over the map, in map pixels (null when it is not over the map).</summary>
+    private Point? MapPointOf(PointerEventArgs e)
+    {
+        var p = e.GetPosition(MapCanvas);
+        if (p.X < 0 || p.Y < 0 || p.X >= MapCanvas.Bounds.Width || p.Y >= MapCanvas.Bounds.Height) return null;
+        return MapCanvas.ScreenToDoc(p);
+    }
+
+    // per the user: hold the left button on a library flag and drop it on the map
+    private void FlagCard_Moved(object? sender, PointerEventArgs e)
+    {
+        if (_cardDragStart is not { } start || sender is not Control { DataContext: FlagCard card } c || Vm is not { } vm) return;
+        if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) { _cardDragStart = null; _cardDragging = false; return; }
+        var p = e.GetPosition(this);
+        if (!_cardDragging && Math.Abs(p.X - start.X) + Math.Abs(p.Y - start.Y) < 6) return;
+        _cardDragging = true;
+        var m = MapPointOf(e);
+        vm.LibraryDragOver(card.Entry, m?.X ?? 0, m?.Y ?? 0, m != null);
+    }
+
+    private void FlagCard_Released(object? sender, PointerReleasedEventArgs e)
+    {
+        var dragging = _cardDragging;
+        _cardDragStart = null;
+        _cardDragging = false;
+        if (!dragging || sender is not Control { DataContext: FlagCard card } || Vm is not { } vm) return;
+        var m = MapPointOf(e);
+        vm.LibraryDrop(card.Entry, m?.X ?? 0, m?.Y ?? 0, m != null);
+        if (m != null) MapCanvas.Focus();
+    }
+
     private void FlagCard_Pressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Control { DataContext: FlagCard card } && Vm is { } vm) vm.PickedFlag = card;
+        if (sender is Control { DataContext: FlagCard card } c && e.GetCurrentPoint(c).Properties.IsLeftButtonPressed)
+        {
+            _cardDragStart = e.GetPosition(this);
+            _cardDragging = false;
+            e.Pointer.Capture(c);
+        }
+        if (sender is Control { DataContext: FlagCard card2 } && Vm is { } vm) vm.PickedFlag = card2;
     }
 
     private async void FlagFolder_Click(object? sender, RoutedEventArgs e)

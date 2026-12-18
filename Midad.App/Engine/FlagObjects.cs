@@ -137,18 +137,64 @@ public sealed class PlacedFlag(FlagPicture picture)
     }
 }
 
+/// <summary>
+/// How every flag of a map is drawn (per the user: a thin frame and the name above the flag, in the language
+/// chosen with ENG | AR). Never a shadow.
+/// </summary>
+public sealed record FlagLook(int Frame = 1, bool Names = true, double NameSize = 40, bool Arabic = false, string Font = "Segoe UI")
+{
+    public static readonly SKColor FrameColor = SKColors.Black;
+    public static readonly SKColor NameColor = SKColors.Black;
+    public static FlagLook Default { get; } = new();
+}
+
 public static class FlagRender
 {
     private const int T = TileBuffer.TileSize;
+
+    /// <summary>The name shown above the flag in this look (Arabic falls back to English when it has none).</summary>
+    public static string NameOf(PlacedFlag f, FlagLook look) =>
+        (look.Arabic && f.NameAr.Trim().Length > 0 ? f.NameAr : f.NameEn).Trim();
+
+    /// <summary>The name shaped and placed: its blob origin (baseline start) and the box it covers.</summary>
+    private static (ShapedText Text, SKPoint Origin, SKRect Box)? Name(PlacedFlag f, FlagLook look)
+    {
+        if (!look.Names) return null;
+        var text = NameOf(f, look);
+        if (text.Length == 0) return null;
+        var r = f.Rect;
+        var size = (float)Math.Max(6, r.Height * look.NameSize / 100.0);
+        var tf = TextShaper.Typeface(look.Font, bold: true, italic: false, arabic: TextShaper.HasArabic(text));
+        var shaped = TextShaper.Shape(text, tf, size);
+        if (shaped.IsEmpty) return null;
+        var m = shaped.Font.Metrics;
+        var gap = Math.Max(1f, r.Height * 0.08f);
+        var baseline = r.Top - look.Frame - gap - m.Descent;
+        var x = r.Left + r.Width / 2f - shaped.Width / 2f;
+        var box = new SKRect(x - 2, baseline + m.Ascent - 2, x + shaped.Width + 2, baseline + m.Descent + 2);
+        return (shaped, new SKPoint(x, baseline), box);
+    }
+
+    /// <summary>Everything the flag draws (picture, frame, name), in whole map pixels.</summary>
+    public static SKRectI Bounds(PlacedFlag f, FlagLook look)
+    {
+        var r = f.Rect;
+        var b = new SKRect(r.Left - look.Frame, r.Top - look.Frame, r.Right + look.Frame, r.Bottom + look.Frame);
+        if (Name(f, look) is { } n) b.Union(n.Box);
+        return SKRectI.Ceiling(b);
+    }
 
     /// <summary>
     /// Redraws a flag layer: every tile the flag covers gets its finished pixels in one go (so the
     /// screen never shows a half-drawn flag), and tiles it left are freed.
     /// </summary>
-    public static void Render(TileBuffer buf, PlacedFlag flag)
+    public static void Render(TileBuffer buf, PlacedFlag flag, FlagLook? look = null)
     {
+        look ??= FlagLook.Default;
         var r = flag.Rect;
-        var mapRect = SKRectI.Intersect(r, SKRectI.Create(0, 0, buf.Width, buf.Height));
+        var name = Name(flag, look);
+        var bounds = Bounds(flag, look);
+        var mapRect = SKRectI.Intersect(bounds, SKRectI.Create(0, 0, buf.Width, buf.Height));
         var wanted = new HashSet<(int, int)>();
         if (!mapRect.IsEmpty)
             for (var ty = mapRect.Top / T; ty <= (mapRect.Bottom - 1) / T; ty++)
@@ -159,19 +205,28 @@ public static class FlagRender
         if (wanted.Count == 0) return;
 
         var scaled = flag.Picture.Scaled(r.Width, r.Height);
+        using var blob = name?.Text.ToBlob();
+        using var framePaint = new SKPaint { Color = FlagLook.FrameColor, IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var textPaint = new SKPaint { Color = FlagLook.NameColor, IsAntialias = true };
         using var tile = new SKBitmap(new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul));
         foreach (var (tx, ty) in wanted)
         {
             tile.Erase(SKColors.Transparent);
             using (var c = new SKCanvas(tile))
-                c.DrawBitmap(scaled, r.Left - tx * T, r.Top - ty * T);
+            {
+                c.Translate(-tx * T, -ty * T);
+                if (look.Frame > 0)
+                    c.DrawRect(new SKRect(r.Left - look.Frame, r.Top - look.Frame, r.Right + look.Frame, r.Bottom + look.Frame), framePaint);
+                c.DrawBitmap(scaled, r.Left, r.Top);
+                if (blob != null) c.DrawText(blob, name!.Value.Origin.X, name.Value.Origin.Y, textPaint);
+            }
             buf.RestoreTile(tx, ty, tile.GetPixelSpan().ToArray());
         }
     }
 }
 
 /// <summary>One undo step that moves or resizes a placed flag.</summary>
-public sealed class FlagEditCommand(string name, TileBuffer buffer, PlacedFlag flag, SKRectI before, SKRectI after, Action? changed = null) : IUndoCommand
+public sealed class FlagEditCommand(string name, TileBuffer buffer, PlacedFlag flag, SKRectI before, SKRectI after, Func<FlagLook>? look = null, Action? changed = null) : IUndoCommand
 {
     public string Name { get; } = name;
     public PlacedFlag Flag { get; } = flag;
@@ -184,7 +239,7 @@ public sealed class FlagEditCommand(string name, TileBuffer buffer, PlacedFlag f
     private void Apply(SKRectI r)
     {
         Flag.Rect = r;
-        FlagRender.Render(buffer, Flag);
+        FlagRender.Render(buffer, Flag, look?.Invoke());
         changed?.Invoke();
     }
 }

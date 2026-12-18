@@ -408,6 +408,18 @@
               <c:NumericStepper Width="62" Minimum="4" Maximum="4000" Value="{Binding FlagHeight}" />
               <TextBlock Classes="lbl" Text="px" />
             </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding ShowFlagLook}">
+              <TextBlock Classes="lbl" Text="Frame" ToolTip.Tip="Black frame around every flag of this map, in pixels (0 = none)" />
+              <c:NumericStepper Width="48" Minimum="0" Maximum="20" Value="{Binding FlagFrame}" ToolTip.Tip="Black frame around every flag of this map, in pixels (0 = none)" />
+              <TextBlock Classes="lbl" Text="px" Margin="2,0,6,0" />
+              <CheckBox Classes="compact" Content="Names" IsChecked="{Binding FlagNames}" ToolTip.Tip="Show each flag's name above it, in English or Arabic (the ENG | AR switch at the top right)" />
+              <c:NumericStepper Width="52" Minimum="5" Maximum="200" Increment="5" Value="{Binding FlagNameSize}" ToolTip.Tip="Name height, as a percentage of the flag's height" />
+              <TextBlock Classes="lbl" Text="%" Margin="2,0,6,0" />
+              <StackPanel Orientation="Horizontal" IsVisible="{Binding HasSelectedFlag}" ToolTip.Tip="The selected flag's name in the language shown (ENG | AR). Type to change it">
+                <TextBlock Classes="lbl" Text="{Binding FlagNameLabel}" />
+                <TextBox Classes="num" Width="130" Text="{Binding FlagNameText}" />
+              </StackPanel>
+            </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowAutoLearn}">
               <CheckBox Classes="compact" Content="Auto-Learn Nation Swatch" IsChecked="{Binding AutoLearn}" />
             </StackPanel>
@@ -585,7 +597,7 @@
                             <ItemsControl.ItemTemplate>
                               <DataTemplate>
                                 <Border Classes="flagcard" Classes.picked="{Binding IsPicked}" Width="60" Margin="0,0,3,3" Padding="2" CornerRadius="3" BorderThickness="1"
-                                        Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="FlagCard_Pressed">
+                                        Cursor="Hand" ToolTip.Tip="{Binding Tip}" PointerPressed="FlagCard_Pressed" PointerMoved="FlagCard_Moved" PointerReleased="FlagCard_Released">
                                   <Border.ContextMenu>
                                     <ContextMenu>
                                       <MenuItem Header="Show in folder" Click="FlagReveal_Click" />

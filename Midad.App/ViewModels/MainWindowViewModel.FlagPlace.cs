@@ -38,6 +38,8 @@ public partial class MainWindowViewModel
         _syncingFlagHeight = true;
         FlagHeight = doc.Settings.FlagHeight ?? DefaultFlagHeight;
         _syncingFlagHeight = false;
+        LoadFlagLook();
+        RenderAllFlags();
     }
 
     partial void OnFlagHeightChanged(double value)
@@ -57,7 +59,7 @@ public partial class MainWindowViewModel
         {
             var (n, _, vis) = order[i];
             if (!vis || n.Flag is not { } f) continue;
-            var r = f.Rect;
+            var r = FlagRender.Bounds(f, CurrentFlagLook);
             if (x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom) return n;
         }
         return null;
@@ -108,6 +110,8 @@ public partial class MainWindowViewModel
             FlagHeight = n.Flag!.Rect.Height;
             _syncingFlagHeight = false;
         }
+        OnPropertyChanged(nameof(FlagNameText));
+        OnPropertyChanged(nameof(HasSelectedFlag));
         UpdateFlagOverlay();
     }
 
@@ -172,7 +176,7 @@ public partial class MainWindowViewModel
         var era = ActiveEra;
         var name = entry.Year is { } y0 ? $"{title} flag {y0}" : $"{title} flag";
         var node = new LayerNode(name, LayerRole.Flags, Colors.Transparent, era) { Pixels = Document.NewBuffer(), Flag = flag };
-        FlagRender.Render(node.Pixels, flag);
+        FlagRender.Render(node.Pixels, flag, CurrentFlagLook);
         AddNode(era?.Children ?? GlobalLayers, 0, node, "Place Flag");
         OnFlagSelectionChanged();
         StatusMessage = $"Placed {name} in {(era != null ? $"era {era.Name}" : "the Global Stack")} (drag to move, drag a corner to resize)";
@@ -187,7 +191,7 @@ public partial class MainWindowViewModel
             : PlacedFlag.FromCorner(f.Picture, _flagStart, _flagCorner, x, y);
         if (r == f.Rect) return;
         f.Rect = r;
-        FlagRender.Render(px, f);
+        FlagRender.Render(px, f, CurrentFlagLook);
         UpdateFlagOverlay();
     }
 
@@ -200,7 +204,7 @@ public partial class MainWindowViewModel
         // a flag dragged while it is placed stays one step ("Place Flag" keeps the flag as it ends up)
         if (_flagJustPlaced || f.Rect == _flagStart) { _flagJustPlaced = false; return; }
         var after = f.Rect;
-        Document.History.Push(new FlagEditCommand(kind == FlagDragKind.Move ? "Move Flag" : "Resize Flag", px, f, _flagStart, after, FlagChangedByUndo));
+        Document.History.Push(new FlagEditCommand(kind == FlagDragKind.Move ? "Move Flag" : "Resize Flag", px, f, _flagStart, after, () => CurrentFlagLook, FlagChangedByUndo));
         AfterEdit(kind == FlagDragKind.Move ? $"Moved {n.Name}" : $"Resized {n.Name} to {after.Width} x {after.Height} px");
         UpdateFlagOverlay();
     }
@@ -222,8 +226,8 @@ public partial class MainWindowViewModel
         var last = Document.History.Last as FlagEditCommand;
         var join = merge && last != null && last.Flag == f && last.Name == name && (DateTime.UtcNow - last.Made).TotalSeconds < 1.5 && last.After == before;
         f.Rect = to;
-        FlagRender.Render(px, f);
-        var cmd = new FlagEditCommand(name, px, f, join ? last!.Before : before, to, FlagChangedByUndo);
+        FlagRender.Render(px, f, CurrentFlagLook);
+        var cmd = new FlagEditCommand(name, px, f, join ? last!.Before : before, to, () => CurrentFlagLook, FlagChangedByUndo);
         if (join) Document.History.ReplaceLast(last!, cmd); else Document.History.Push(cmd);
         AfterEdit($"{name}: {to.Width} x {to.Height} px at {to.Left}, {to.Top}");
         UpdateFlagOverlay();

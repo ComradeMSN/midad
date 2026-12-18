@@ -307,6 +307,9 @@ public class MapCanvasControl : Control
         InvalidateVisual();
     }
 
+    /// <summary>Map pixel coordinates of a point on this control.</summary>
+    public Point ScreenToDoc(Point screen) => ToDoc(screen);
+
     private Point ToDoc(Point screen) => new((screen.X - _offset.X) / Scale, (screen.Y - _offset.Y) / Scale);
 
     private void ReportCursor(Point pos)

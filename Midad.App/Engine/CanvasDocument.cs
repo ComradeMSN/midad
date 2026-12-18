@@ -426,4 +426,10 @@ public sealed class MapSettings
     public List<string> LockColors { get; set; } = [];
     /// <summary>Height of the next placed flag in map pixels (per the user: it follows the previous flag).</summary>
     public int? FlagHeight { get; set; }
+    /// <summary>Frame around every flag in pixels (0 = none).</summary>
+    public int? FlagFrame { get; set; }
+    /// <summary>Names above the flags.</summary>
+    public bool? FlagNames { get; set; }
+    /// <summary>Name height as a percentage of the flag's height.</summary>
+    public double? FlagNameSize { get; set; }
 }

@@ -23,7 +23,7 @@ public partial class MainWindowViewModel : ViewModelBase
         [ToolKind.Line] = ["Size", "Opacity", "LineType", "LineStyle", "HardEdge"],
         [ToolKind.Move] = ["MoveMode"],
         [ToolKind.Text] = ["TextPath", "TextGroup", "Font", "Outline", "Shadow"],
-        [ToolKind.Flag] = ["FlagHeight", "AutoLearn", "Library"],
+        [ToolKind.Flag] = ["FlagHeight", "FlagLook", "AutoLearn", "Library"],
     };
 
     public MainWindowViewModel()
@@ -108,6 +108,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool ShowOutline => Has("Outline");
     public bool ShowShadow => Has("Shadow");
     public bool ShowFlagHeight => Has("FlagHeight");
+    public bool ShowFlagLook => Has("FlagLook");
     public bool ShowAutoLearn => Has("AutoLearn");
     public bool ShowLibrary => Has("Library");
 

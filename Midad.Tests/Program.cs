@@ -64,9 +64,10 @@ static class FlagTests
         var tiny = PlacedFlag.FromCorner(pic, r, 2, 500, 500);
         Check(tiny.Height == 4, "never smaller than 4 px");
 
-        // Render across 4 tiles, then move away
+        // Render across 4 tiles, then move away (no frame, no name: the picture only)
+        var plain = new FlagLook(Frame: 0, Names: false);
         var buf = new TileBuffer(4000, 2000);
-        FlagRender.Render(buf, f);
+        FlagRender.Render(buf, f, plain);
         var keys = buf.Keys().OrderBy(k => k).ToList();
         Check(keys.SequenceEqual(new[] { (0, 0), (0, 1), (1, 0), (1, 1) }), $"flag at 500,500 covers 4 tiles: {string.Join(" ", keys)}");
         SKColor Px(TileBuffer b, int x, int y)
@@ -79,22 +80,22 @@ static class FlagTests
         Check(Px(buf, 499, 501).Alpha == 0 && Px(buf, 560, 501).Alpha == 0, "nothing outside the flag box");
         var before = f.Rect;
         f.Rect = SKRectI.Create(1600, 10, 60, 30);
-        FlagRender.Render(buf, f);
+        FlagRender.Render(buf, f, plain);
         Check(buf.Keys().SequenceEqual(new[] { (3, 0) }), $"moved flag: old tiles freed, one tile now: {string.Join(" ", buf.Keys())}");
         // partly off the map
         f.Rect = SKRectI.Create(3980, 1990, 60, 30);
-        FlagRender.Render(buf, f);
+        FlagRender.Render(buf, f, plain);
         Check(buf.Keys().SequenceEqual(new[] { (7, 3) }) && Px(buf, 3999, 1999).Alpha == 255, "flag partly off the map is clipped");
         f.Rect = SKRectI.Create(5000, 5000, 60, 30);
-        FlagRender.Render(buf, f);
+        FlagRender.Render(buf, f, plain);
         Check(buf.Keys().Count == 0, "flag fully off the map leaves no tiles");
 
         // Undo / redo of a move
-        f.Rect = before; FlagRender.Render(buf, f);
+        f.Rect = before; FlagRender.Render(buf, f, plain);
         var after = SKRectI.Create(100, 100, 60, 30);
-        f.Rect = after; FlagRender.Render(buf, f);
+        f.Rect = after; FlagRender.Render(buf, f, plain);
         var changed = 0;
-        var cmd = new FlagEditCommand("Move Flag", buf, f, before, after, () => changed++);
+        var cmd = new FlagEditCommand("Move Flag", buf, f, before, after, () => plain, () => changed++);
         var hist = new UndoHistory();
         hist.Push(cmd);
         hist.Undo();
@@ -148,6 +149,39 @@ static class FlagTests
         Check(f1.Flag.Rect == SKRectI.Create(200, 200, 60, 30), "moving the copy leaves the original");
 
         File.Delete(path);
+
+        // Arabic is shaped as a joined word (HarfBuzz), not letter by letter
+        var tfAr = TextShaper.Typeface("DejaVu Sans", bold: true, italic: false, arabic: true);
+        var word = TextShaper.Shape("مصر", tfAr, 40);
+        var alone = TextShaper.Shape("م", tfAr, 40);
+        Check(word.Glyphs.Length == 3 && alone.Glyphs.Length == 1, "three Arabic letters give three glyphs");
+        Check(!word.Glyphs.Contains(alone.Glyphs[0]), "the joined meem is not the stand-alone meem (letters connect)");
+        Check(word.Positions[0].X < word.Positions[2].X && word.Width > 0, "glyphs come in screen order");
+        var latin = TextShaper.Shape("Egypt", TextShaper.Typeface("DejaVu Sans", true, false, false), 40, spacing: 5);
+        var latin0 = TextShaper.Shape("Egypt", TextShaper.Typeface("DejaVu Sans", true, false, false), 40);
+        Check(Math.Abs(latin.Width - latin0.Width - 20) < 0.01, "letter spacing adds space between letters only");
+
+        // Frame and name (per the user): drawn with the flag, name above it in the chosen language
+        var nf = new PlacedFlag(pic) { Rect = SKRectI.Create(1000, 400, 120, 60), NameEn = "Egypt", NameAr = "مصر" };
+        var nb = new TileBuffer(4000, 2000);
+        var look = new FlagLook(Frame: 2, Names: true, NameSize: 40, Font: "DejaVu Sans");
+        FlagRender.Render(nb, nf, look);
+        Check(Px(nb, 998, 450).Alpha == 255 && Px(nb, 998, 450).Red == 0 && Px(nb, 1121, 401).Red == 0 && Px(nb, 1121, 401).Alpha == 255, "2 px black frame around the flag");
+        Check(Px(nb, 1001, 401).Red > 240, "the picture is inside the frame");
+        var nbox = FlagRender.Bounds(nf, look);
+        Check(nbox.Top < 400 - 20 && nbox.Bottom == 462 && nbox.Left <= 998, $"name box above the flag: {nbox}");
+        int Ink(TileBuffer b, SKRectI area) { var k = 0; for (var y = area.Top; y < area.Bottom; y++) for (var x = area.Left; x < area.Right; x++) if (Px(b, x, y).Alpha > 128) k++; return k; }
+        var above = SKRectI.Create(980, nbox.Top, 160, 398 - nbox.Top);
+        var inkEn = Ink(nb, above);
+        Check(inkEn > 50, $"English name drawn above the flag ({inkEn} px of ink)");
+        Check(Ink(nb, SKRectI.Create(980, 300, 160, nbox.Top - 300)) == 0, "nothing above the name");
+        FlagRender.Render(nb, nf, look with { Arabic = true });
+        var inkAr = Ink(nb, above);
+        Check(inkAr > 50 && inkAr != inkEn, $"Arabic name drawn instead ({inkAr} px)");
+        FlagRender.Render(nb, nf, look with { Names = false });
+        Check(Ink(nb, above) == 0, "names off: nothing above the flag");
+        FlagRender.Render(nb, new PlacedFlag(pic) { Rect = nf.Rect, NameEn = "Egypt" }, look with { Arabic = true });
+        Check(Ink(nb, above) > 50, "Arabic view falls back to the English name when there is no Arabic one");
         return fails;
     }
 
@@ -221,6 +255,41 @@ static class FlagTests
         vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerUp();
         Check(vm.StatusMessage.Contains("placed flag"), $"painting a flag layer is refused: {vm.StatusMessage}");
         Check(vm.Overlay?.Frame == null, "handles hidden with another tool");
+        // drag from the library and drop on the map
+        vm.SelectToolByKey("G");
+        var lc = vm.Document.History.Done.Count;
+        vm.LibraryDragOver(vm.FlagCards[0].Entry, 5000, 2000, true);
+        Check(vm.Overlay?.Preview != null, "dragging a library flag over the map previews it");
+        vm.LibraryDragOver(vm.FlagCards[0].Entry, 0, 0, false);
+        Check(vm.Overlay?.Preview == null, "preview leaves when the pointer leaves the map");
+        vm.LibraryDrop(vm.FlagCards[0].Entry, 5000, 2000, true);
+        var dropped = vm.SelectedLayer!;
+        if (dropped.Flag == null) throw new Exception("not dropped");
+        Check(dropped.Flag != null && Math.Abs(dropped.Flag.Rect.Left + dropped.Flag.Rect.Width / 2.0 - 5000) <= 1 && vm.Document.History.Done.Count == lc + 1, $"dropping places the flag there (one step) {dropped.Flag?.Rect} {vm.Document.History.Done.Count - lc}");
+        vm.LibraryDrop(vm.FlagCards[0].Entry, 0, 0, false);
+        Check(vm.Document.History.Done.Count == lc + 1, "dropping outside the map places nothing");
+        // look: frame, names; undoable
+        vm.FlagFrame = 3;
+        Check(vm.Document.Settings.FlagFrame == 3 && vm.Document.History.Last!.Name == "Flag Frame", "frame width is an undo step saved in the map");
+        vm.FlagFrame = 4;
+        var fc2 = vm.Document.History.Done.Count;
+        vm.UndoCommand.Execute(null);
+        Check(vm.FlagFrame == 1 && vm.Document.History.Done.Count == fc2 - 1, "quick frame clicks are one step; undo restores 1 px");
+        vm.FlagNames = false;
+        Check(vm.Document.Settings.FlagNames == false, "names can be switched off");
+        vm.UndoCommand.Execute(null);
+        Check(vm.FlagNames, "undo switches names back on");
+        // the selected flag's name, per language
+        Check(vm.FlagNameText == "Egypt", $"name box shows the English name ({vm.FlagNameText})");
+        vm.FlagNameText = "Kingdom of Egypt";
+        Check(dropped.Flag!.NameEn == "Kingdom of Egypt", "typing renames the flag");
+        vm.UndoCommand.Execute(null);
+        Check(dropped.Flag.NameEn == "Egypt", "undo takes the name back");
+        vm.IsArabic = true;
+        Check(vm.FlagNameLabel == "Name (AR)" && vm.FlagNameText == "", "AR shows the Arabic name box");
+        vm.FlagNameText = "مصر";
+        Check(dropped.Flag.NameAr == "مصر" && dropped.Flag.NameEn == "Egypt", "Arabic name set separately");
+        vm.IsEnglish = true;
         // Esc lets go of the picked flag
         vm.SelectToolByKey("G");
         vm.CancelPending();
