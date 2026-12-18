@@ -78,7 +78,6 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowBrushDash));
         OnPropertyChanged(nameof(ShowAnnexOption));
         OnPropertyChanged(nameof(ShowAnnexOptions));
-        OnPropertyChanged(nameof(ShowAnnexBrushOptions));
         OnFlagToolChanged();
         OnPropertyChanged(nameof(SizeMax));
         OnPropertyChanged(nameof(ActiveSize));

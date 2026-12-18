@@ -213,11 +213,12 @@ public partial class MainWindowViewModel : ICanvasToolHost
         _annexStroke = false;
         if (!erase && PatternIndex == 2 && SelectedTool.Kind == ToolKind.Brush)
         {
-            // Annex brush (per the user): paint over the land you take, in the nation's (Secondary) colour
+            // Annex brush (per the user): draw the new border (Primary colour, brush size = its thickness)
+            // from the winner (Secondary colour) across the land it takes; the cut-off land joins it on release
             _annexStroke = true;
             _strokeName = "Annex";
-            settings = settings with { Color = ToSk(SecondaryColor), Opacity = 1, HardEdge = true, BorderLock = true,
-                Skip = Annex.BrushSkips(Annex.Argb(ToSk(PrimaryColor))) };
+            settings = settings with { Color = ToSk(PrimaryColor), Opacity = 1, HardEdge = true, BorderLock = false,
+                Skip = Annex.BrushSkips(Annex.Argb(ToSk(PrimaryColor)), Annex.Argb(ToSk(SecondaryColor))) };
             _stroke = new Stroke(buffer, settings, _session, x, y);
             CanvasInvalidated?.Invoke();
             return;

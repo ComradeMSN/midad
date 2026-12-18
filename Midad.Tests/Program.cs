@@ -1058,6 +1058,18 @@ static class AnnexTests
         Check(px(500, 550) == A, "the old A | E border along the slice is gone");
         Console.WriteLine($"dbg {px(600,400)} {px(600,396)} {px(600,404)} {px(600,395)} {px(600,405)} {px(652,400)} {px(640,400)}");
         Check(px(600, 400) == A, "the border between the slice and B (annexed to A before) goes too");
+        // speed: a big country with a long border (12000 x 6000 map, 9 px borders)
+        var big = new TileBuffer(12000, 6000);
+        Fill(big, SKRectI.Create(0, 0, 12000, 6000), Sea);
+        Fill(big, SKRectI.Create(200, 200, 5800, 5600), A);
+        Fill(big, SKRectI.Create(6000, 200, 5800, 5600), B);
+        Fill(big, SKRectI.Create(5996, 200, 9, 5600), SKColors.Black);
+        Fill(big, SKRectI.Create(6005, 3000, 5795, 9), SKColors.Black);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var bigPiece = FloodFill.Find(big, 9000, 1000, 0, true, 0, true);
+        var bigOld = Annex.FindOldBorder(big, bigPiece, Annex.Argb(A), 0xFF000000u);
+        Console.WriteLine($"     big annex: {bigPiece.CountPixels():N0} px, old border {bigOld.CountPixels():N0} px in {sw.ElapsedMilliseconds} ms");
+        Check(bigOld.CountPixels() > 9 * 2700 && sw.ElapsedMilliseconds < 5000, "a big annex is quick enough");
         return fails;
     }
 
@@ -1088,30 +1100,43 @@ static class AnnexTests
         vm.Document.History.Undo();
         Check(PaintEngine.Sample(layer, 1000, 300) == C, "Ctrl+Z gives C back");
 
-        // Annex brush: A paints a strip into B (from A, across the A | B border); a new 3 px border where it meets B
+        // Annex brush (per the user): draw the new border from the winner, across the land, back to the winner
+        Draw(layer);
         vm.SelectToolByKey("B");
         vm.PatternIndex = 2;
-        Check(vm.ShowAnnexBrushOptions && vm.ShowAnnexOptions, "Annex brush shows Border and Dissolve");
-        vm.BrushSize = 40;
-        vm.AnnexBorderWidth = 3;
+        Check(vm.ShowAnnexOptions, "Annex brush shows Dissolve");
+        vm.BrushSize = 9;
         vm.AnnexDissolve = true;
         steps = vm.Document.History.Done.Count;
-        vm.PointerDown(480, 250, false, KeyModifiers.None);
-        vm.PointerDrag(600, 250);
+        vm.PointerDown(450, 150, false, KeyModifiers.None);
+        vm.PointerDrag(600, 150); vm.PointerDrag(600, 300); vm.PointerDrag(450, 300);
         vm.PointerUp();
         var px = (int x, int y) => PaintEngine.Sample(layer, x, y);
         Check(vm.Document.History.Done.Count == steps + 1 && vm.Document.History.Last!.Name == "Annex", "the stroke is one undo step named Annex");
-        Check(px(560, 250) == A, $"painted land takes A ({px(560, 250)})");
-        Check(px(500, 250) == A && px(497, 250) == A, $"old A | B border under the stroke dissolved ({px(500, 250)})");
-        Check(px(500, 200) == SKColors.Black, "the old border away from the stroke stays");
-        Check(px(619, 250) == SKColors.Black && px(618, 250) == SKColors.Black && px(617, 250) == SKColors.Black && px(616, 250) == A && px(621, 250) == B,
-            $"3 px new border at the end of the paint, inside it ({px(616, 250)} {px(617, 250)} {px(619, 250)} {px(621, 250)})");
-        Check(px(560, 231) == SKColors.Black && px(560, 250) == A, $"new border along the sides too ({px(560, 230)} {px(560, 231)} {px(560, 232)} {px(560, 233)} {px(560, 234)})");
-        // the brush never paints the sea or the coast
-        vm.PointerDown(650, 90, false, KeyModifiers.None); vm.PointerUp();
-        Check(px(650, 80) == Sea && px(650, 98) == SKColors.Black, "sea and coast untouched");
-        // a second stroke over the new border joins the two
-        vm.PointerDown(600, 250, false, KeyModifiers.None); vm.PointerDrag(680, 250); vm.PointerUp();
+        Check(px(550, 220) == A, $"the land cut off between A and the new border joins A ({px(550, 220)})");
+        Check(px(500, 220) == A && px(497, 220) == A && px(503, 220) == A, $"old A | B border there dissolved ({px(500, 220)})");
+        Check(px(600, 220) == SKColors.Black && px(596, 220) == SKColors.Black && px(604, 220) == SKColors.Black, "the new border is the brush size (9 px)");
+        Check(px(650, 220) == B && px(550, 120) == B && px(550, 350) == B, "the rest of B stays B");
+        Check(px(470, 150) == A && px(470, 300) == A, "no border drawn inside A where the stroke started and ended");
+        Check(px(500, 120) == SKColors.Black && px(500, 360) == SKColors.Black, "the old border stays where B still meets A");
+        // clean corners: where the dissolved border met the new one, no lump (A | B line ends at the new line)
+        Check(px(500, 140) == SKColors.Black && px(500, 160) == A && px(493, 150) == A, $"corner at the new border's end is clean ({px(500, 140)} {px(500, 160)} {px(493, 150)})");
+
+        // Golan Heights: from the B | E border down to the coast; the part next to A joins it, the rest (only next to C) stays
+        Draw(layer);
+        vm.PointerDown(600, 395, false, KeyModifiers.None); vm.PointerDrag(600, 705); vm.PointerUp();
+        Check(px(550, 550) == A, $"the cut-off part next to A joins A ({px(550, 550)})");
+        Check(px(700, 550) == E, "the rest of E (not next to A) stays E");
+        Check(px(500, 550) == A, "old A | E border there dissolved");
+        Check(px(600, 550) == SKColors.Black, "new border kept");
+        Check(px(550, 400) == SKColors.Black && px(550, 396) == SKColors.Black && px(550, 404) == SKColors.Black, "border with B stays, whole width");
+        Check(px(500, 395) == SKColors.Black && px(500, 410) == A && px(495, 405) == A, $"T junction with B's border is clean ({px(500, 395)} {px(500, 410)} {px(495, 405)})");
+        Check(px(500, 702) == SKColors.Black && px(500, 699) == A, $"coast clean where the old border met it ({px(500, 702)} {px(500, 699)})");
+
+        // a border that cuts nothing off annexes nothing
+        Draw(layer);
+        vm.PointerDown(650, 200, false, KeyModifiers.None); vm.PointerDrag(700, 250); vm.PointerUp();
+        Check(px(660, 220) == B && vm.StatusMessage.Contains("Nothing was cut off"), "a line that cuts nothing off annexes nothing");
         if (Environment.GetEnvironmentVariable("ANNEX_PNG") is { } outDir)
         {
             void Save(TileBuffer b, string name)
@@ -1121,12 +1146,16 @@ static class AnnexTests
                 using var img = SKImage.FromBitmap(bmp);
                 File.WriteAllBytes(Path.Combine(outDir, name), img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
             }
-            var before = new TileBuffer(1200, 800); Draw(before); Save(before, "annex_before.png");
-            // finish the demo: E's left half by brush, then bucket C
-            vm.BrushSize = 90; vm.PointerDown(480, 560, false, KeyModifiers.None); vm.PointerDrag(620, 520); vm.PointerDrag(640, 640); vm.PointerUp();
-            Save(layer, "annex_after.png");
+            Draw(layer); Save(layer, "before.png");
+            // bucket: B joins A; brush: winner to winner into C... and a Golan-style cut of E
+            vm.SelectToolByKey("F"); vm.PatternIndex = 2;
+            vm.PointerDown(650, 250, false, KeyModifiers.None); vm.PointerUp();
+            for (var i = 0; i < 300 && (vm.IsBusy || i < 5); i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+            vm.SelectToolByKey("B"); vm.PatternIndex = 2; vm.BrushSize = 9;
+            vm.PointerDown(600, 395, false, KeyModifiers.None); vm.PointerDrag(640, 520); vm.PointerDrag(610, 705); vm.PointerUp();
+            vm.PointerDown(700, 150, false, KeyModifiers.None); vm.PointerDrag(900, 180); vm.PointerDrag(950, 300); vm.PointerDrag(700, 330); vm.PointerUp();
+            Save(layer, "after.png");
         }
-        Check(px(619, 250) == A, $"the first stroke's border goes when the second stroke takes the land beyond ({px(619, 250)})");
         return fails;
     }
 }
