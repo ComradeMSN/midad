@@ -500,6 +500,7 @@ public partial class MainWindowViewModel
     {
         if (SelectedTool.Kind != ToolKind.Text)
         {
+            if (IsNaming) StopNaming();
             DropEmptyNewLabel();
             if (_labelId != null && Overlay != null && _move == null && SelectedTool.Kind is not (ToolKind.Move or ToolKind.Flag)) { Overlay = null; CanvasInvalidated?.Invoke(); }
         }

@@ -11,7 +11,7 @@ using SkiaSharp;
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
 var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool()
     + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool() + AnnexTests.Whole()
-    + StateLabelTests.Engine() + StateLabelTests.Tool();
+    + StateLabelTests.Engine() + StateLabelTests.Tool() + StateLabelTests.Queue();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -1596,6 +1596,67 @@ static class StateLabelTests
         Wait(vm2.OpenAsync(file2));
         var l2 = vm2.EraLayers[0].Children.First(c => c.Labels != null).Labels!;
         Check(l2.Count == labels.Count && l2.Any(l => l.Auto && l.Nation == "#8E8E8E") && l2.Any(l => !l.Auto && l.Nation == "#5B7DB8"), ".midad keeps each label's nation and automatic mark");
+        return fails;
+    }
+
+    /// <summary>Name countries one by one: queue biggest first, fitted label per country, Enter / skip / exclaves / Esc.</summary>
+    public static int Queue()
+    {
+        fails = 0;
+        var root = Path.Combine(Path.GetTempPath(), "namequeue-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(root);
+        AppSettings.Dir = root;
+        var doc = new CanvasDocument(2400, 1400) { Background = SKColors.White };
+        var era = new LayerNode("1939", LayerRole.EraFolder, Avalonia.Media.Colors.Transparent);
+        var map = new LayerNode("Political", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
+        Draw(map.Pixels);
+        using var bmp = new SKBitmap(60, 40); bmp.Erase(SKColors.Red);
+        using var img = SKImage.FromBitmap(bmp);
+        var pic = new FlagPicture(img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+        var flags = new LayerNode("Flags", LayerRole.Flags, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer(),
+            PlacedFlags = [new PlacedFlag(pic) { Rect = SKRectI.Create(685, 990, 30, 20), NameEn = "France", NameAr = "فرنسا", Color = France }] };
+        era.Children.Add(flags);
+        era.Children.Add(map);
+        doc.Eras.Add(era);
+        doc.Layer = map.Pixels;
+        doc.RebuildStack();
+        var file = Path.Combine(root, "q.midad");
+        DocumentIO.SaveMidad(doc, file);
+        var vm = new MainWindowViewModel();
+        void Wait(Task t) { using var cts = new CancellationTokenSource(); t.ContinueWith(_ => cts.Cancel()); Avalonia.Threading.Dispatcher.UIThread.MainLoop(cts.Token); }
+        Wait(vm.OpenAsync(file));
+        vm.ExclaveShare = 10;
+        var flies = new List<SKRect>();
+        vm.FlyToRequested += r => flies.Add(r);
+        Wait(vm.NameCountriesCommand.ExecuteAsync(null));
+        Check(vm.IsNaming && vm.NamingText == "Country 1 of 5", $"5 countries queued, tiny Luxembourg left out ({vm.NamingText})");
+        Check(vm.SelectedTool.Kind == ToolKind.Text && vm.HasSelection, "the Text tool is chosen and the country is selected");
+        var l1 = vm.SelectedLabel;
+        Check(l1 != null && l1.IsCurved && l1.TextEn == "" && l1.Curve![0] > 1500, "the biggest (USSR) comes first, with a fitted empty label");
+        Check(flies.Count == 1 && flies[0].Left >= 1490 && flies[0].Right <= 2360, $"the view glides to it ({(flies.Count > 0 ? flies[0] : default)})");
+        vm.LabelTextEn = "Soviet Union";
+        vm.LabelTextAr = "الاتحاد السوفيتي";
+        vm.EnterPressed();
+        var all = vm.EraLayers[0].Children.First(c => c.Labels != null).Labels!;
+        var labels = all; // named ones: Named()
+        int Named() => all.Count(l => l.TextEn.Length > 0);
+        Check(all.Any(l => l.TextEn == "Soviet Union" && l.Nation == "#B03030"), "Enter keeps the named label");
+        Check(vm.NamingText == "Country 2 of 5" && vm.SelectedLabel?.TextEn == "France", $"next: France, named from its flag ({vm.SelectedLabel?.TextEn})");
+        vm.EnterPressed();
+        Check(Named() == 2 && vm.NamingText == "Country 3 of 5", "Enter on a flag-named country keeps it too");
+        vm.EnterPressed(); // Ottoman Empire: no name, skipped
+        Check(Named() == 2 && all.Count == 3 && vm.NamingText == "Country 4 of 5", $"Enter with no name skips (no empty label left) ({all.Count})");
+        vm.LabelTextEn = "Prussia";
+        vm.EnterPressed();
+        Check(labels.Count(l => l.TextEn == "Prussia") == 2, "the exclave gets the same name");
+        Check(vm.NamingText == "Country 5 of 5", "...and Chile is next");
+        vm.CancelPending();
+        Check(!vm.IsNaming && !vm.HasSelection && labels.Count == 4, $"Esc stops: no selection left, names kept ({labels.Count})");
+        // the named ones are not asked again
+        Wait(vm.NameCountriesCommand.ExecuteAsync(null));
+        Check(vm.IsNaming && vm.NamingText == "Country 1 of 2", $"naming again asks only the unnamed ones ({vm.NamingText})");
+        vm.SelectToolByKey("B");
+        Check(!vm.IsNaming, "choosing another tool stops it");
         return fails;
     }
 }

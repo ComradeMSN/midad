@@ -54,6 +54,7 @@ public partial class MainWindow : Window
             vm.ActualSizeRequested += () => MapCanvas.ActualSize();
             vm.LabelTextFocusRequested += FocusLabelBox;
             vm.CenterRequested += (x, y) => MapCanvas.CenterOn(x, y);
+            vm.FlyToRequested += r => MapCanvas.FlyTo(r.Left, r.Top, r.Width, r.Height);
             vm.FlagMenuRequested += n => Avalonia.Threading.Dispatcher.UIThread.Post(() => FlagMenu(n).Open(MapCanvas));
             vm.FlagNameFocusRequested += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
@@ -140,6 +141,7 @@ public partial class MainWindow : Window
                 case Key.D when shift: vm.DuplicateLayerCommand.Execute(null); e.Handled = true; break;
                 case Key.Y when shift: vm.CloneEraCommand.Execute(null); e.Handled = true; break;
                 case Key.L when shift: vm.LabelNationsCommand.Execute(null); e.Handled = true; break;
+                case Key.K when shift: vm.NameCountriesCommand.Execute(null); e.Handled = true; break;
                 case Key.A when shift: vm.PinAlignCommand.Execute(null); e.Handled = true; break;
                 case Key.F when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.FitToMapCommand.Execute(null); e.Handled = true; break;
                 case Key.C when e.KeyModifiers.HasFlag(KeyModifiers.Alt): vm.ResizeFromCentre = !vm.ResizeFromCentre; vm.StatusMessage = vm.ResizeFromCentre ? "Resize from the centre: on" : "Resize from the centre: off"; e.Handled = true; break;
@@ -557,7 +559,8 @@ public partial class MainWindow : Window
     private void LabelText_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key is not (Key.Enter or Key.Escape) || Vm is not { } vm) return;
-        vm.EnterPressed();
+        if (e.Key == Key.Escape && vm.IsNaming) vm.StopNaming();
+        else vm.EnterPressed();
         MapCanvas.Focus();
         e.Handled = true;
     }

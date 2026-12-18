@@ -126,6 +126,36 @@ public class MapCanvasControl : Control
         ClampOffset();
     }
 
+    private Avalonia.Threading.DispatcherTimer? _fly;
+
+    /// <summary>
+    /// Glides the view (about 0.45 s, eased) so the map area (x, y, w, h) fills about 60% of the canvas: zoom and centre
+    /// move together, zoom on a log scale so it feels even. Never zooms in past 400%.
+    /// </summary>
+    public void FlyTo(double x, double y, double w, double h)
+    {
+        if (Document == null || Bounds.Width < 10 || Bounds.Height < 10) return;
+        _fly?.Stop();
+        var vis = VisibleDocRect;
+        double cx0 = vis.X + vis.Width / 2, cy0 = vis.Y + vis.Height / 2, z0 = Zoom;
+        double cx1 = x + w / 2, cy1 = y + h / 2;
+        var z1 = Math.Clamp(Math.Min(Bounds.Width * 0.6 / Math.Max(1, w), Bounds.Height * 0.6 / Math.Max(1, h)) * 100, MinZoom, 400);
+        var start = DateTime.UtcNow;
+        const double Ms = 450;
+        _fly = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+        _fly.Tick += (_, _) =>
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - start).TotalMilliseconds / Ms);
+            var e = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2; // ease in and out
+            _internalZoom = true;
+            Zoom = Math.Exp(Math.Log(z0) + (Math.Log(z1) - Math.Log(z0)) * e);
+            _internalZoom = false;
+            CenterOn(cx0 + (cx1 - cx0) * e, cy0 + (cy1 - cy0) * e);
+            if (t >= 1) _fly?.Stop();
+        };
+        _fly.Start();
+    }
+
     /// <summary>Zoom so that the screen point <paramref name="anchor"/> stays over the same map pixel.</summary>
     private void SetZoomAnchored(double zoom, Point? anchor)
     {

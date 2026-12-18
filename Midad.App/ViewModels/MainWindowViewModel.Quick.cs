@@ -97,6 +97,7 @@ public partial class MainWindowViewModel
     /// </summary>
     public void EnterPressed()
     {
+        if (NameEnter()) return;
         if (_pin != null) { ApplyPinAlign(); return; }
         if (DeselectLabel()) { StatusMessage = "Done"; return; }
         if (DeselectFlag()) { StatusMessage = "Done"; return; }

@@ -180,6 +180,7 @@
             <MenuItem Header="New Era" Command="{Binding NewEraCommand}" />
             <MenuItem Header="Clone Era" InputGesture="Ctrl+Shift+Y" Command="{Binding CloneEraCommand}" />
             <MenuItem Header="Label Nations" InputGesture="Ctrl+Shift+L" Command="{Binding LabelNationsCommand}" />
+            <MenuItem Header="Name Countries One by One" InputGesture="Ctrl+Shift+K" Command="{Binding NameCountriesCommand}" />
             <MenuItem Header="Add Glow FX" Command="{Binding AddGlowFxCommand}" />
             <Separator />
             <MenuItem Header="Duplicate Layer" InputGesture="Ctrl+Shift+D" Command="{Binding DuplicateLayerCommand}" />
@@ -433,6 +434,11 @@
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowShadow}">
               <CheckBox Classes="compact" Content="Shadow" IsChecked="{Binding TextShadow}" ToolTip.Tip="Soft drop shadow under the letters of this group" />
+            </StackPanel>
+            <StackPanel Classes="opt" IsVisible="{Binding IsNaming}">
+              <TextBlock Classes="lbl" Text="{Binding NamingText}" FontWeight="SemiBold" />
+              <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" Content="Skip" Command="{Binding NamingSkipCommand}" ToolTip.Tip="Leave this country without a name and go to the next" />
+              <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" Content="Stop" Command="{Binding StopNamingCommand}" ToolTip.Tip="Stop naming countries (Esc). The names typed so far stay" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding HasSelectedLabel}">
               <TextBlock Classes="lbl" Text="ENG" />
@@ -907,16 +913,20 @@
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center"
                             ToolTip.Tip="A nation's other pieces of land (exclaves, islands) get their own label when at least this big, as a % of its largest piece">
-                  <TextBlock Classes="lbl" Text="Exclaves from" Margin="0,0,4,0" />
+                  <TextBlock Classes="lbl" Text="Exclaves" Margin="0,0,4,0" />
                   <c:NumericStepper Width="48" Minimum="1" Maximum="100" Value="{Binding ExclaveShare}" />
                   <TextBlock Classes="lbl" Text="%" Margin="2,0,0,0" />
                 </StackPanel>
-                <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" HorizontalAlignment="Left" VerticalAlignment="Center" Command="{Binding LabelNationsCommand}"
+                <Button DockPanel.Dock="Left" Classes="flat" Width="NaN" Height="22" Padding="5,0" Margin="0,0,2,0" VerticalAlignment="Center" Command="{Binding LabelNationsCommand}"
                         ToolTip.Tip="Label nations (Ctrl+Shift+L): every flag of the active era names its land. All land of the flag's colour is found; the largest piece and big exclaves get a curved label that fills them (ENG and AR from the flag). Labels you moved or bent stay; the others are redone. One undo step">
-                  <StackPanel Orientation="Horizontal" Spacing="5">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
                     <Path Classes="icon" Data="{x:Static m:Icons.LabelNations}" />
-                    <TextBlock Text="Label nations" VerticalAlignment="Center" />
+                    <TextBlock Text="Label all" VerticalAlignment="Center" />
                   </StackPanel>
+                </Button>
+                <Button Classes="flat" Width="NaN" Height="22" Padding="5,0" HorizontalAlignment="Left" VerticalAlignment="Center" Command="{Binding NameCountriesCommand}"
+                        ToolTip.Tip="Name countries one by one (Ctrl+Shift+K): every unnamed country of the active era, biggest first, is selected and shown in turn with a label fitted to it (named already when a flag stands on it). Type its name (Tab for Arabic), Enter for the next. Enter with no name skips, Esc stops">
+                  <TextBlock Text="One by one" VerticalAlignment="Center" />
                 </Button>
               </DockPanel>
             </Border>

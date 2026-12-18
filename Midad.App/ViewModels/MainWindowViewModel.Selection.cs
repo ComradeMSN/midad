@@ -422,6 +422,7 @@ public partial class MainWindowViewModel
     /// <summary>Escape: drop the lasso being drawn, or remove the line just drawn.</summary>
     public void CancelPending()
     {
+        if (IsNaming) { StopNaming(); return; }
         if (_pin != null) { CancelPinAlign(); return; }
         if (CancelFlagPick()) return;
         if (DeselectLabel()) return;
