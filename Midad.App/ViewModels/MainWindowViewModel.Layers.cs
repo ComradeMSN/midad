@@ -110,6 +110,7 @@ public partial class MainWindowViewModel
         HookGlow();
         WatchDirty();
         IgnoreLayerChangesThisTick();
+        HookFlagSync();
         foreach (var e in value.Eras) e.IsExpanded = false; // per the user: eras start folded
         ApplyMapSettings(value);
         OnPropertyChanged(nameof(EraLayers));

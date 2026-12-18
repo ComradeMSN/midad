@@ -245,7 +245,7 @@ public partial class MainWindowViewModel
         }
         else
         {
-            var node = new LayerNode("Flags", LayerRole.Flags, Colors.Transparent, era) { Pixels = Document.NewBuffer(), PlacedFlags = [flag] };
+            var node = new LayerNode(FlagsLayerName(era), LayerRole.Flags, Colors.Transparent, era) { Pixels = Document.NewBuffer(), PlacedFlags = [flag] };
             placed = new FlagRef(node, flag);
             LearnNationColor(placed);
             FlagRender.RenderAll(node.Pixels, node.PlacedFlags, look);

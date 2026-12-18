@@ -82,12 +82,15 @@ public sealed class CanvasDocument : IDisposable
     {
         if (e.NewItems != null) foreach (LayerNode n in e.NewItems) HookNode(n);
         RebuildStack();
+        TreeChanged?.Invoke();
     }
 
     private static readonly HashSet<string> LookProps = [nameof(LayerNode.IsVisible), nameof(LayerNode.Opacity), nameof(LayerNode.BlendMode), nameof(LayerNode.Role), nameof(LayerNode.Stripes)];
 
     /// <summary>Raised when any layer's property changes (for one-at-a-time groups).</summary>
     public event Action<LayerNode, string>? NodeChanged;
+    /// <summary>Raised when a layer is added, removed or moved anywhere in the tree.</summary>
+    public event Action? TreeChanged;
     /// <summary>Raised just before a layer's property changes (the old value can still be read).</summary>
     public event Action<LayerNode, string>? NodeChanging;
 

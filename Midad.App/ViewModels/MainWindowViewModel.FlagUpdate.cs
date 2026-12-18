@@ -54,6 +54,49 @@ public partial class MainWindowViewModel
         return list;
     }
 
+    private CanvasDocument? _flagSyncDoc;
+    private bool _flagSyncQueued;
+
+    /// <summary>Watches era names and layer moves so Flags layer names and update buttons follow at once (per the user).</summary>
+    private void HookFlagSync()
+    {
+        if (_flagSyncDoc != null) { _flagSyncDoc.TreeChanged -= QueueFlagSync; _flagSyncDoc.NodeChanged -= OnNodeChangedFlagSync; }
+        _flagSyncDoc = Document;
+        Document.TreeChanged += QueueFlagSync;
+        Document.NodeChanged += OnNodeChangedFlagSync;
+        SyncFlagLayers();
+    }
+
+    private void OnNodeChangedFlagSync(LayerNode n, string prop)
+    {
+        if (prop is nameof(LayerNode.Name) or nameof(LayerNode.Role)) QueueFlagSync();
+    }
+
+    private void QueueFlagSync()
+    {
+        if (_flagSyncQueued) return;
+        _flagSyncQueued = true;
+        // after the move / rename has finished (parents set), before the History step is written
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { _flagSyncQueued = false; SyncFlagLayers(); });
+    }
+
+    /// <summary>The name a Flags layer gets in an era (per the user): Flags_1945; plain "Flags" outside a year era.</summary>
+    public static string FlagsLayerName(LayerNode? era) => EraYear(era) is { } y ? $"Flags_{y}" : "Flags";
+
+    private static readonly Regex AutoFlagsName = new(@"^Flags(_\d{3,4})?( copy)*$", RegexOptions.IgnoreCase);
+
+    /// <summary>Renames Flags layers that carry an automatic name after their era, then refreshes the update buttons.</summary>
+    public void SyncFlagLayers()
+    {
+        foreach (var n in Document.AllNodes().ToList())
+        {
+            if (n.PlacedFlags == null || !AutoFlagsName.IsMatch(n.Name)) continue;
+            var name = FlagsLayerName(EraOf(n));
+            if (n.Name != name) n.Name = name;
+        }
+        RefreshFlagUpdates();
+    }
+
     /// <summary>Shows or hides the update button on every Flags layer (after each change and on open).</summary>
     public void RefreshFlagUpdates()
     {

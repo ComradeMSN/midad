@@ -55,6 +55,7 @@ public partial class MainWindowViewModel : ViewModelBase
         WatchHistory();
         HookGroups();
         HookLayerUndo();
+        HookFlagSync();
         WatchDirty();
         StartAutosave();
     }

@@ -284,7 +284,7 @@ static class FlagTests
         vm.PointerDrag(1100, 1050);
         vm.PointerUp();
         var n = vm.CurrentFlag!;
-        Check(vm.SelectedLayer == n.Node && n.Node.Role == LayerRole.Flags && n.Node.Name == "Flags", "placed flag is in the selected Flags layer");
+        Check(vm.SelectedLayer == n.Node && n.Node.Role == LayerRole.Flags && n.Node.Name == "Flags_1945", $"placed flag is in the selected Flags layer, named after the era ({n.Node.Name})");
         Check(n.Node.Parent == vm.ActiveEra && vm.ActiveEra!.Children[0] == n.Node, "the Flags layer sits at the top of the active era");
         Check(n.Flag!.Rect == SKRectI.Create(1025, 1000, 150, 100), $"centred where clicked, then dragged, 3:2 kept: {n.Flag.Rect}");
         Check(vm.Document.History.Done.Count == steps0 + 1 && vm.Document.History.Last!.Name == "Place Flag", "placing (and dragging) is one undo step");
@@ -949,8 +949,9 @@ static class UpdateTests
         vm.CloneEraCommand.Execute(null);
         var e2000 = vm.ActiveEra!;
         e2000.Name = "2000";
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         var copy = e2000.Children.First(n => n.PlacedFlags != null);
-        vm.RefreshFlagUpdates();
+        Check(layer.Name == "Flags_1970" && copy.Name == "Flags_2000", $"Flags layers are named after their era's year, at once ({layer.Name}, {copy.Name})");
         Check(copy.HasFlagUpdate && !layer.HasFlagUpdate, $"the copy in 2000 shows the update button, the 1970 layer does not ({copy.FlagUpdateTip})");
         Check(copy.FlagUpdateTip!.Contains("1 more has no 2000 flag"), "the tip says USSR has no 2000 flag");
         var heightBefore = copy.PlacedFlags!.Select(f => f.Rect.Height).ToList();
@@ -971,6 +972,18 @@ static class UpdateTests
         Check(copy.PlacedFlags![0].Source == "Egypt/Egypt_1922.png" && copy.HasFlagUpdate, "undo brings the old flags and the button back");
         vm.RedoCommand.Execute(null);
         Check(copy.PlacedFlags![1].NameEn == "Zimbabwe", "redo swaps them again");
+
+        // a 1970 Flags layer moved into the 2000 era: renamed and offered the update at once
+        var dup = layer.Clone(layer.Parent);
+        layer.Parent!.Children.Insert(0, dup);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Check(dup.Name == "Flags_1970" && !dup.HasFlagUpdate, $"a copy in 1970 is Flags_1970 ({dup.Name})");
+        vm.MoveNode(dup, e2000, MainWindowViewModel.DropPlace.Into);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Check(dup.Name == "Flags_2000" && dup.HasFlagUpdate, $"moved into 2000: renamed Flags_2000 with the update button ({dup.Name}, {dup.HasFlagUpdate})");
+        vm.UndoCommand.Execute(null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Check(dup.Name == "Flags_1970" && dup.Parent == layer.Parent, $"undoing the move brings the old name back ({dup.Name})");
 
         // painting with the era folder selected goes to its shown map layer
         vm.SelectedLayer = e2000;
