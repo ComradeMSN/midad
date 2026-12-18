@@ -99,6 +99,7 @@ public partial class MainWindowViewModel
     {
         if (_pin != null) { ApplyPinAlign(); return; }
         if (DeselectLabel()) { StatusMessage = "Done"; return; }
+        if (DeselectFlag()) { StatusMessage = "Done"; return; }
         if (_move != null) { FinishMove(); StatusMessage = "Done"; return; }
         if (_live != null) { CommitLive(); StatusMessage = "Done"; return; }
         if (_lasso != null || _line != null) { CommitPending(); return; }

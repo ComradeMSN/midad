@@ -62,6 +62,8 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void Deselect()
     {
+        DeselectLabel();
+        DeselectFlag();
         CommitLive();
         if (_selection != null) SetSelection(null, name: "Deselect");
     }

@@ -25,13 +25,26 @@ public partial class MainWindowViewModel
     private bool _syncingFlagHeight;
 
     /// <summary>Height of new flags in map pixels; changing it resizes the selected flag.</summary>
-    [ObservableProperty] private double _flagHeight = 60;
+    [ObservableProperty] private double _flagHeight = 120;
 
     /// <summary>The flag shown with handles: the selected layer, when it is a flag and the Flag tool is on.</summary>
     private LayerNode? SelectedFlag =>
-        SelectedTool.Kind == ToolKind.Flag && SelectedLayer is { Flag: not null, Pixels: not null } n && n.IsVisible && !n.HiddenByParent && Attached(n) ? n : null;
+        SelectedTool.Kind == ToolKind.Flag && SelectedLayer is { Flag: not null, Pixels: not null } n && n != _flagLetGo && n.IsVisible && !n.HiddenByParent && Attached(n) ? n : null;
 
-    private int DefaultFlagHeight => Math.Clamp((int)Math.Round(Math.Min(DocWidth, DocHeight) / 60.0), 16, 400);
+    /// <summary>A flag let go with Enter or Ctrl+D: its layer stays selected, but it shows no handles until clicked again.</summary>
+    private LayerNode? _flagLetGo;
+
+    /// <summary>Enter / Ctrl+D (per the user): the placed flag loses its handles. True when there was one.</summary>
+    private bool DeselectFlag()
+    {
+        if (SelectedFlag is not { } n) return false;
+        _flagLetGo = n;
+        OnFlagSelectionChanged();
+        return true;
+    }
+
+    /// <summary>Per the user, the old flag maker's size: new flags are 120 px tall (smaller only on a tiny map).</summary>
+    private int DefaultFlagHeight => Math.Clamp(Math.Min(120, Math.Min(DocWidth, DocHeight) / 4), 4, 120);
 
     private void ApplyFlagSettings(CanvasDocument doc)
     {
@@ -136,6 +149,7 @@ public partial class MainWindowViewModel
         }
         if (FlagAt(x, y) is { } hit)
         {
+            _flagLetGo = null;
             if (SelectedLayer != hit) SelectedLayer = hit;
             OnFlagSelectionChanged();
             if (hit.IsLocked) { StatusMessage = $"Layer \"{hit.Name}\" is locked"; return; }

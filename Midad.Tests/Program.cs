@@ -236,6 +236,7 @@ static class FlagTests
         Check(!vm.ColorsExpanded, "colours fold away with the Flag tool");
         vm.ShowFlags();
         Check(vm.FlagCards.Count == 1, $"library shows the flag ({vm.FlagCards.Count})");
+        Check(vm.FlagHeight == 120, $"new flags are 120 px by default ({vm.FlagHeight})");
         vm.PointerDown(1000, 1000, false, KeyModifiers.None);
         Check(vm.Document.History.Last == null || vm.Document.History.Last.Name != "Place Flag", "no placement without a picked flag");
         vm.PickedFlag = vm.FlagCards[0];
@@ -250,6 +251,13 @@ static class FlagTests
         Check(n.Flag!.Rect == SKRectI.Create(1025, 1000, 150, 100), $"centred where clicked, then dragged, 3:2 kept: {n.Flag.Rect}");
         Check(vm.Document.History.Done.Count == steps0 + 1 && vm.Document.History.Last!.Name == "Place Flag", "placing (and dragging) is one undo step");
         Check(vm.Overlay?.Frame != null, "handles shown");
+        vm.EnterPressed();
+        Check(vm.Overlay?.Frame == null && vm.SelectedLayer == n, "Enter lets go of the flag");
+        vm.PointerDown(1030, 1010, false, KeyModifiers.None); vm.PointerUp();
+        Check(vm.Overlay?.Frame != null, "clicking it selects it again");
+        vm.DeselectCommand.Execute(null);
+        Check(vm.Overlay?.Frame == null, "Ctrl+D lets go of the flag");
+        vm.PointerDown(1030, 1010, false, KeyModifiers.None); vm.PointerUp();
         // move it
         vm.PointerDown(1030, 1010, false, KeyModifiers.None);
         vm.PointerDrag(1230, 1110);
