@@ -46,9 +46,12 @@ public partial class LayerNode : ObservableObject
     /// <summary>Live Border Glow settings (Glow layers only; created when needed).</summary>
     public GlowSettings? Glow { get; set; }
 
-    /// <summary>A placed flag (Flags layers made by the Flag tool): the layer's pixels are drawn from it.</summary>
-    public PlacedFlag? Flag { get; set; }
-    public bool IsFlag => Flag != null;
+    /// <summary>
+    /// The placed flags of a Flags layer made by the Flag tool (per the user: one Flags layer per era holds all its
+    /// flags), bottom first; the layer's pixels are drawn from them. Null for other layers.
+    /// </summary>
+    public List<PlacedFlag>? PlacedFlags { get; set; }
+    public bool IsFlag => PlacedFlags != null;
 
     /// <summary>A Labels layer's labels (Text tool); the layer's pixels are drawn from them. Null for other layers.</summary>
     public List<MapLabel>? Labels { get; set; }
@@ -154,7 +157,10 @@ public partial class LayerNode : ObservableObject
         _ => ""
     };
 
-    public Geometry Icon => Role switch
+    public Geometry Icon => IconFor(Role);
+
+    /// <summary>The vector icon of a layer type (layer rows, the type menu).</summary>
+    public static Geometry IconFor(LayerRole role) => role switch
     {
         LayerRole.EraFolder or LayerRole.Folder => Icons.Folder,
         LayerRole.Flags => Icons.Flag,
@@ -181,7 +187,7 @@ public partial class LayerNode : ObservableObject
             Stripes = Stripes,
             Glow = Glow?.Clone(),
             LinkId = LinkId,
-            Flag = Flag?.Copy(),
+            PlacedFlags = PlacedFlags?.Select(f => f.Copy()).ToList(),
             Labels = Labels?.Select(l => l.Copy()).ToList(),
         };
         foreach (var c in Children)

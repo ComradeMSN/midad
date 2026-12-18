@@ -43,7 +43,7 @@ public partial class MainWindowViewModel
     {
         var look = CurrentFlagLook;
         foreach (var n in Document.AllNodes())
-            if (n is { Flag: { } f, Pixels: { } px }) FlagRender.Render(px, f, look);
+            if (n is { PlacedFlags: { } flags, Pixels: { } px }) FlagRender.RenderAll(px, flags, look);
         UpdateFlagOverlay();
         CanvasInvalidated?.Invoke();
     }
@@ -113,14 +113,18 @@ public partial class MainWindowViewModel
         get => SelectedFlag?.Flag is { } f ? (IsArabic ? f.NameAr : f.NameEn) : "";
         set
         {
-            if (SelectedFlag is not { Flag: { } f, Pixels: { } px } n) return;
+            if (SelectedFlag is not { } r) return;
+            var f = r.Flag;
             var arabic = IsArabic;
             var before = arabic ? f.NameAr : f.NameEn;
             if (before == value) return;
             void Set(string v)
             {
+                var look = CurrentFlagLook;
+                var old = FlagRender.Bounds(f, look);
                 if (arabic) f.NameAr = v; else f.NameEn = v;
-                FlagRender.Render(px, f, CurrentFlagLook);
+                FlagRender.RenderAll(r.Pixels, r.List, look, SKRectI.Union(old, FlagRender.Bounds(f, look)));
+                RefreshNations();
                 OnPropertyChanged(nameof(FlagNameText));
                 CanvasInvalidated?.Invoke();
             }

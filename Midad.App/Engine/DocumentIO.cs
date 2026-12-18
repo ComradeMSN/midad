@@ -272,8 +272,28 @@ public static class DocumentIO
         public StripeStyle? Stripes { get; set; }
         public string? Id { get; set; }
         public string? LinkId { get; set; }
+        /// <summary>Older maps: one placed flag per layer (now merged into one Flags layer per era when opened).</summary>
         public ManifestFlag? Flag { get; set; }
+        /// <summary>The placed flags of a Flags layer, bottom first.</summary>
+        public List<ManifestFlag>? Flags { get; set; }
         public List<MapLabel>? Labels { get; set; }
+    }
+
+    /// <summary>
+    /// Older maps had one layer per placed flag. Per the user, an era keeps all its flags in one Flags layer: the
+    /// shown one-flag layers side by side in a list are joined into the top one (the flags keep their drawing order).
+    /// </summary>
+    private static void MergeLegacyFlags(System.Collections.ObjectModel.ObservableCollection<LayerNode> list, HashSet<LayerNode> legacy)
+    {
+        foreach (var n in list) MergeLegacyFlags(n.Children, legacy);
+        var olds = list.Where(n => legacy.Contains(n) && n.IsVisible).ToList();
+        if (olds.Count < 2) return;
+        var keep = olds[0]; // top of the panel = drawn last
+        var flags = new List<PlacedFlag>();
+        for (var i = olds.Count - 1; i >= 0; i--) flags.AddRange(olds[i].PlacedFlags!);
+        keep.PlacedFlags = flags;
+        keep.Name = "Flags";
+        foreach (var o in olds.Skip(1)) list.Remove(o);
     }
 
     /// <summary>A placed flag: its picture (flags/&lt;hash&gt;.png, stored once) and its box on the map.</summary>
@@ -328,17 +348,18 @@ public static class DocumentIO
                 Id = n.Id, LinkId = n.LinkId,
                 Labels = n.Labels,
             };
-            if (n.Flag is { } f)
-            {
-                var pic = $"flags/{f.Picture.Key}.png";
-                pictures[pic] = f.Picture;
-                m.Flag = new ManifestFlag
+            if (n.PlacedFlags is { } flags)
+                m.Flags = flags.Select(f =>
                 {
-                    Picture = pic, X = f.Rect.Left, Y = f.Rect.Top, Width = f.Rect.Width, Height = f.Rect.Height,
-                    Source = f.Source, NameEn = f.NameEn, NameAr = f.NameAr, Year = f.Year,
-                    Color = f.Color is { } fc ? $"#{fc.Red:X2}{fc.Green:X2}{fc.Blue:X2}" : null,
-                };
-            }
+                    var pic = $"flags/{f.Picture.Key}.png";
+                    pictures[pic] = f.Picture;
+                    return new ManifestFlag
+                    {
+                        Picture = pic, X = f.Rect.Left, Y = f.Rect.Top, Width = f.Rect.Width, Height = f.Rect.Height,
+                        Source = f.Source, NameEn = f.NameEn, NameAr = f.NameAr, Year = f.Year,
+                        Color = f.Color is { } fc ? $"#{fc.Red:X2}{fc.Green:X2}{fc.Blue:X2}" : null,
+                    };
+                }).ToList();
             if (n.Pixels != null)
             {
                 m.Folder = $"layers/{buffers.Count}";
@@ -449,6 +470,7 @@ public static class DocumentIO
         }
         else
         {
+            var legacy = new HashSet<LayerNode>(); // layers of older maps that held one flag each
             LayerNode Build(ManifestNode n, LayerNode? parent)
             {
                 var role = Enum.TryParse<LayerRole>(n.Role, out var r) ? r : LayerRole.EraMap;
@@ -461,13 +483,20 @@ public static class DocumentIO
                 };
                 if (!string.IsNullOrEmpty(n.Id)) node.Id = n.Id;
                 if (n.Labels != null) node.Labels = n.Labels;
-                if (n.Flag is { } mf && Picture(mf.Picture) is { } pic)
-                    node.Flag = new PlacedFlag(pic)
+                PlacedFlag? ToFlag(ManifestFlag mf) => Picture(mf.Picture) is { } pic
+                    ? new PlacedFlag(pic)
                     {
                         Rect = SKRectI.Create(mf.X, mf.Y, Math.Max(1, mf.Width), Math.Max(1, mf.Height)),
                         Source = mf.Source ?? "", NameEn = mf.NameEn ?? "", NameAr = mf.NameAr ?? "", Year = mf.Year,
                         Color = mf.Color != null && SKColor.TryParse(mf.Color, out var mc) ? mc : null,
-                    };
+                    }
+                    : null;
+                if (n.Flags != null) node.PlacedFlags = n.Flags.Select(ToFlag).OfType<PlacedFlag>().ToList();
+                else if (n.Flag is { } one && ToFlag(one) is { } single)
+                {
+                    node.PlacedFlags = [single];
+                    legacy.Add(node);
+                }
                 if (n.Folder != null)
                 {
                     node.Pixels = doc.NewBuffer();
@@ -478,6 +507,8 @@ public static class DocumentIO
             }
             foreach (var n in m.Eras ?? []) doc.Eras.Add(Build(n, null));
             foreach (var n in m.Globals ?? []) doc.Globals.Add(Build(n, null));
+            MergeLegacyFlags(doc.Eras, legacy);
+            MergeLegacyFlags(doc.Globals, legacy);
         }
         doc.Layer = doc.RasterLayers().FirstOrDefault()?.Pixels ?? doc.Layer;
 

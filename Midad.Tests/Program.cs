@@ -17,6 +17,7 @@ return fails;
 static class FlagTests
 {
     private static int fails;
+    private static SKColor PxOf(TileBuffer b, int x, int y) => PaintEngine.Sample(b, x, y);
     private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
 
     public static int Engine()
@@ -108,16 +109,14 @@ static class FlagTests
         var era = new LayerNode("1945", LayerRole.EraFolder, Avalonia.Media.Colors.Tan);
         var map = new LayerNode("Map", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
         map.Pixels.DrawRegion(SKRectI.Create(0, 0, 1000, 1000), c => c.Clear(SKColors.Tan));
-        LayerNode FlagNode(string name, SKRectI at)
-        {
-            var pf = new PlacedFlag(pic) { Rect = at, Source = "Egypt/Egypt_1922.png", NameEn = "Egypt", NameAr = "مصر", Year = 1922 };
-            var n = new LayerNode(name, LayerRole.Flags, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer(), Flag = pf };
-            FlagRender.Render(n.Pixels, pf);
-            return n;
-        }
-        var f1 = FlagNode("Egypt flag 1922", SKRectI.Create(200, 200, 60, 30));
-        var f2 = FlagNode("Egypt flag 1922 b", SKRectI.Create(700, 600, 120, 60));
-        era.Children.Add(f1); era.Children.Add(f2); era.Children.Add(map);
+        PlacedFlag Flag(SKRectI at) => new(pic) { Rect = at, Source = "Egypt/Egypt_1922.png", NameEn = "Egypt", NameAr = "مصر", Year = 1922 };
+        // per the user: one Flags layer per era holds all its flags
+        var p1 = Flag(SKRectI.Create(200, 200, 60, 30));
+        var p2 = Flag(SKRectI.Create(700, 600, 120, 60));
+        var flagsLayer = new LayerNode("Flags", LayerRole.Flags, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer(), PlacedFlags = [p1, p2] };
+        FlagRender.RenderAll(flagsLayer.Pixels, flagsLayer.PlacedFlags);
+        Check(Px(flagsLayer.Pixels!, 201, 201).Red > 240 && Px(flagsLayer.Pixels!, 701, 601).Red > 240, "one layer draws all its flags");
+        era.Children.Add(flagsLayer); era.Children.Add(map);
         era.IsActiveEra = true;
         doc.Eras.Add(era);
         doc.Settings.FlagHeight = 60;
@@ -128,25 +127,63 @@ static class FlagTests
         using (var zip = ZipFile.OpenRead(path))
             Check(zip.Entries.Count(e => e.FullName.StartsWith("flags/")) == 1, "a picture placed twice is stored once");
         var back = DocumentIO.LoadMidad(path);
-        var bf = back.AllNodes().Where(n => n.Flag != null).ToList();
-        Check(bf.Count == 2, "both flags come back as flags");
-        Check(bf[0].Flag!.Rect == f1.Flag!.Rect && bf[1].Flag!.Rect == f2.Flag!.Rect, "flag boxes kept");
-        Check(bf[0].Flag!.Picture.Png.AsSpan().SequenceEqual(png) && ReferenceEquals(bf[0].Flag!.Picture, bf[1].Flag!.Picture), "picture kept, shared");
-        Check(bf[0].Flag!.NameAr == "مصر" && bf[0].Flag!.Year == 1922 && bf[0].Flag!.Source == "Egypt/Egypt_1922.png", "names, year and source kept");
-        Check(bf[0].Role == LayerRole.Flags && bf[0].Parent?.Name == "1945", "flag layer stays in its era");
-        Check(Px(bf[1].Pixels!, 701, 601).Red > 240, "flag pixels saved");
+        var bl = back.AllNodes().Where(n => n.PlacedFlags != null).ToList();
+        Check(bl.Count == 1 && bl[0].PlacedFlags!.Count == 2, "the Flags layer comes back with both flags");
+        var bf = bl[0].PlacedFlags!;
+        Check(bf[0].Rect == p1.Rect && bf[1].Rect == p2.Rect, "flag boxes and order kept");
+        Check(bf[0].Picture.Png.AsSpan().SequenceEqual(png) && ReferenceEquals(bf[0].Picture, bf[1].Picture), "picture kept, shared");
+        Check(bf[0].NameAr == "مصر" && bf[0].Year == 1922 && bf[0].Source == "Egypt/Egypt_1922.png", "names, year and source kept");
+        Check(bl[0].Role == LayerRole.Flags && bl[0].Parent?.Name == "1945", "flag layer stays in its era");
+        Check(Px(bl[0].Pixels!, 701, 601).Red > 240, "flag pixels saved");
         Check(back.Settings.FlagHeight == 60, "flag height remembered in the map");
         // moving after load still works from the picture
-        bf[1].Flag!.Rect = SKRectI.Create(10, 10, 240, 120);
-        FlagRender.Render(bf[1].Pixels!, bf[1].Flag!);
-        Check(Px(bf[1].Pixels!, 12, 12).Red > 240 && Px(bf[1].Pixels!, 701, 601).Alpha == 0, "a loaded flag can be moved and resized");
+        var old = FlagRender.Bounds(bf[1], FlagLook.Default);
+        bf[1].Rect = SKRectI.Create(10, 10, 240, 120);
+        FlagRender.RenderAll(bl[0].Pixels!, bf, FlagLook.Default, SKRectI.Union(old, FlagRender.Bounds(bf[1], FlagLook.Default)));
+        Check(Px(bl[0].Pixels!, 12, 12).Red > 240 && Px(bl[0].Pixels!, 701, 601).Alpha == 0 && Px(bl[0].Pixels!, 201, 201).Red > 240,
+            "a loaded flag can be moved; the other flag stays drawn");
+
+        // older maps (one layer per flag) open with the era's flags in one layer
+        var two = new CanvasDocument(1000, 1000);
+        var era2 = new LayerNode("1939", LayerRole.EraFolder, Avalonia.Media.Colors.Tan);
+        foreach (var (nm, pf) in new[] { ("Egypt flag", p1), ("Egypt flag b", Flag(SKRectI.Create(500, 500, 60, 30))) })
+        {
+            var ln = new LayerNode(nm, LayerRole.Flags, Avalonia.Media.Colors.Transparent, era2) { Pixels = two.NewBuffer(), PlacedFlags = [pf] };
+            era2.Children.Add(ln);
+        }
+        two.Eras.Add(era2);
+        var oldPath = Path.Combine(Path.GetTempPath(), "flagtest-old.midad");
+        DocumentIO.SaveMidad(two, oldPath);
+        using (var zip = ZipFile.Open(oldPath, ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry("manifest.json")!;
+            string json;
+            using (var sr = new StreamReader(entry.Open())) json = sr.ReadToEnd();
+            var root = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+            void Down(System.Text.Json.Nodes.JsonNode? n)
+            {
+                if (n is not System.Text.Json.Nodes.JsonObject o) return;
+                if (o["flags"] is System.Text.Json.Nodes.JsonArray arr) { var one = arr[0]!.DeepClone(); o.Remove("flags"); o["flag"] = one; }
+                if (o["children"] is System.Text.Json.Nodes.JsonArray ch) foreach (var c in ch) Down(c);
+            }
+            foreach (var e in root["eras"]!.AsArray()) Down(e);
+            entry.Delete();
+            using var w = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+            w.Write(root.ToJsonString());
+        }
+        using (var olddoc = DocumentIO.LoadMidad(oldPath))
+        {
+            var layers = olddoc.AllNodes().Where(n => n.PlacedFlags != null).ToList();
+            Check(layers.Count == 1 && layers[0].PlacedFlags!.Count == 2 && layers[0].Name == "Flags", $"old one-flag layers are joined into one Flags layer ({layers.Count})");
+        }
+        File.Delete(oldPath);
 
         // Clone Era copies flags as their own objects
         var copy = era.Clone(null);
-        var cf = copy.Children.First(c => c.Flag != null);
-        Check(cf.Flag != null && cf.Flag != f1.Flag && cf.Flag!.Rect == f1.Flag!.Rect && cf.Flag.Picture == f1.Flag.Picture, "Clone Era copies placed flags");
-        cf.Flag!.Rect = SKRectI.Create(0, 0, 60, 30);
-        Check(f1.Flag.Rect == SKRectI.Create(200, 200, 60, 30), "moving the copy leaves the original");
+        var cf = copy.Children.First(c => c.PlacedFlags != null).PlacedFlags![0];
+        Check(cf != p1 && cf.Rect == p1.Rect && cf.Picture == p1.Picture, "Clone Era copies placed flags");
+        cf.Rect = SKRectI.Create(0, 0, 60, 30);
+        Check(p1.Rect == SKRectI.Create(200, 200, 60, 30), "moving the copy leaves the original");
 
         File.Delete(path);
 
@@ -245,14 +282,14 @@ static class FlagTests
         vm.PointerDown(1000, 1000, false, KeyModifiers.None);
         vm.PointerDrag(1100, 1050);
         vm.PointerUp();
-        var n = vm.SelectedLayer!;
-        Check(n.Flag != null && n.Role == LayerRole.Flags, "placed flag is the selected Flags layer");
-        Check(n.Parent == vm.ActiveEra && vm.ActiveEra!.Children[0] == n, "it sits at the top of the active era");
+        var n = vm.CurrentFlag!;
+        Check(vm.SelectedLayer == n.Node && n.Node.Role == LayerRole.Flags && n.Node.Name == "Flags", "placed flag is in the selected Flags layer");
+        Check(n.Node.Parent == vm.ActiveEra && vm.ActiveEra!.Children[0] == n.Node, "the Flags layer sits at the top of the active era");
         Check(n.Flag!.Rect == SKRectI.Create(1025, 1000, 150, 100), $"centred where clicked, then dragged, 3:2 kept: {n.Flag.Rect}");
         Check(vm.Document.History.Done.Count == steps0 + 1 && vm.Document.History.Last!.Name == "Place Flag", "placing (and dragging) is one undo step");
         Check(vm.Overlay?.Frame != null, "handles shown");
         vm.EnterPressed();
-        Check(vm.Overlay?.Frame == null && vm.SelectedLayer == n, "Enter lets go of the flag");
+        Check(vm.Overlay?.Frame == null && vm.SelectedLayer == n.Node, "Enter lets go of the flag");
         vm.PointerDown(1030, 1010, false, KeyModifiers.None); vm.PointerUp();
         Check(vm.Overlay?.Frame != null, "clicking it selects it again");
         vm.DeselectCommand.Execute(null);
@@ -273,8 +310,15 @@ static class FlagTests
         // next flag follows that size
         vm.PointerDown(3000, 3000, false, KeyModifiers.None);
         vm.PointerUp();
-        var n2 = vm.SelectedLayer!;
-        Check(n2 != n && n2.Flag!.Rect.Height == 200, "a new flag is as tall as the previous one");
+        var n2 = vm.CurrentFlag!;
+        Check(n2.Flag != n.Flag && n2.Flag!.Rect.Height == 200, "a new flag is as tall as the previous one");
+        Check(n2.Node == n.Node && n.List.Count == 2 && vm.Document.History.Last!.Name == "Place Flag", "the second flag goes into the same Flags layer (one step)");
+        vm.UndoCommand.Execute(null);
+        Check(n.List.Count == 1 && PxOf(n.Pixels, 3000, 3000).Alpha == 0 && PxOf(n.Pixels, 1230, 1110).Alpha == 255, "undo takes only that flag off");
+        vm.RedoCommand.Execute(null);
+        Check(n.List.Count == 2 && PxOf(n.Pixels, 3000, 3000).Alpha == 255, "redo puts it back");
+        vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerUp();
+        Check(vm.CurrentFlag?.Flag == n2.Flag, "click selects the flag inside the layer");
         // height box resizes the selected flag
         vm.FlagHeight = 50;
         Check(n2.Flag!.Rect.Height == 50 && n2.Flag.Rect.Width == 75, "height box resizes the selected flag");
@@ -287,11 +331,12 @@ static class FlagTests
         Check(n2.Flag.Rect.Left == r2.Left - 2, "undo takes back the nudges");
         // delete
         vm.DeletePressed();
-        Check(!vm.Document.AllNodes().Contains(n2), "Delete removes the selected flag");
+        Check(!n2.List.Contains(n2.Flag) && n.List.Contains(n.Flag) && PxOf(n.Pixels, 3000, 3000).Alpha == 0 && PxOf(n.Pixels, 1230, 1110).Alpha == 255,
+            "Delete removes the selected flag, the others stay");
         vm.UndoCommand.Execute(null);
-        Check(vm.Document.AllNodes().Contains(n2), "undo brings it back");
+        Check(n2.List.Contains(n2.Flag) && PxOf(n.Pixels, 3000, 3000).Alpha == 255, "undo brings it back");
         // brush refused on a flag layer
-        vm.SelectedLayer = n2;
+        vm.SelectedLayer = n2.Node;
         vm.SelectToolByKey("B");
         Check(vm.ColorsExpanded, "colours come back after the Flag tool");
         vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerUp();
@@ -305,7 +350,7 @@ static class FlagTests
         vm.LibraryDragOver(vm.FlagCards[0].Entry, 0, 0, false);
         Check(vm.Overlay?.Preview == null, "preview leaves when the pointer leaves the map");
         vm.LibraryDrop(vm.FlagCards[0].Entry, 5000, 2000, true);
-        var dropped = vm.SelectedLayer!;
+        var dropped = vm.CurrentFlag!;
         if (dropped.Flag == null) throw new Exception("not dropped");
         Check(dropped.Flag != null && Math.Abs(dropped.Flag.Rect.Left + dropped.Flag.Rect.Width / 2.0 - 5000) <= 1 && vm.Document.History.Done.Count == lc + 1, $"dropping places the flag there (one step) {dropped.Flag?.Rect} {vm.Document.History.Done.Count - lc}");
         vm.LibraryDrop(vm.FlagCards[0].Entry, 0, 0, false);
@@ -591,10 +636,10 @@ static class NationTests
         vm.FlagHeight = 100;
         // the demo map: land #ABA194 around (7000, 3000), open sea at (1000, 1000)
         vm.PointerDown(7000, 3000, false, KeyModifiers.None); vm.PointerUp();
-        var land = vm.SelectedLayer!;
+        var land = vm.CurrentFlag!;
         Check(land.Flag!.Color == SKColor.Parse("#ABA194"), $"placing a flag learns the land colour under it ({land.Flag.Color})");
         vm.PointerDown(1000, 1000, false, KeyModifiers.None); vm.PointerUp();
-        var wet = vm.SelectedLayer!;
+        var wet = vm.CurrentFlag!;
         Check(wet.Flag!.Color == null, "a flag in the sea learns nothing");
         // drag it onto land: the colour follows
         vm.PointerDown(1000, 1000, false, KeyModifiers.None);
@@ -604,31 +649,31 @@ static class NationTests
         vm.UndoCommand.Execute(null);
 
         // the Nations list
-        Check(vm.Nations.Count == 0, "the list is only built when it is shown");
+        Check(vm.Nations.Count() == 0, "the list is only built when it is shown");
         vm.ShowNations = true;
-        Check(vm.Nations.Count == 2 && vm.NationCount == "2 flags", $"Nations lists both flags ({vm.Nations.Count}, {vm.NationCount})");
+        Check(vm.Nations.Count() == 2 && vm.NationCount == "2 flags", $"Nations lists both flags ({vm.Nations.Count()}, {vm.NationCount})");
         Check(vm.Nations.Count(r => r.HasColor) == 1 && vm.Nations.First(r => r.HasColor).Hex == "#ABA194", "rows carry the territory colour");
         Check(vm.Nations.All(r => r.Thumb != null && r.Era == "1945" && r.Name == "Egypt"), "rows have a mini flag, the name and the era");
         vm.NationFilter = "aba194";
-        Check(vm.Nations.Count == 1 && vm.NationCount == "1 of 2 flags", "search finds a colour code");
+        Check(vm.Nations.Count() == 1 && vm.NationCount == "1 of 2 flags", "search finds a colour code");
         vm.NationFilter = "مصر";
-        Check(vm.Nations.Count == 2, "search finds Arabic names");
+        Check(vm.Nations.Count() == 2, "search finds Arabic names");
         vm.NationFilter = "france";
-        Check(vm.Nations.Count == 0, "search for another nation finds nothing");
+        Check(vm.Nations.Count() == 0, "search for another nation finds nothing");
         vm.ClearNationFilterCommand.Execute(null);
         double cx = 0, cy = 0;
         vm.CenterRequested += (x, y) => { cx = x; cy = y; };
         vm.SelectToolByKey("B");
         vm.GoToNation(land);
-        Check(vm.SelectedLayer == land && vm.SelectedTool.Kind == ToolKind.Flag && vm.Overlay?.Frame != null, "clicking a row selects the flag with the Flag tool");
+        Check(vm.CurrentFlag == land && vm.SelectedTool.Kind == ToolKind.Flag && vm.Overlay?.Frame != null, "clicking a row selects the flag with the Flag tool");
         Check(Math.Abs(cx - 7000) <= 1 && Math.Abs(cy - 3000) <= 1, $"and centres the view on it ({cx}, {cy})");
-        Check(vm.Nations.Single(r => r.IsCurrent).Node == land, "its row is marked");
+        Check(vm.Nations.Single(r => r.IsCurrent).Ref == land, "its row is marked");
 
         // right-click a flag on the map: selected, menu asked for
-        LayerNode? menuFor = null;
+        FlagRef? menuFor = null;
         vm.FlagMenuRequested += n => menuFor = n;
         vm.PointerDown(1000, 1000, true, KeyModifiers.None); vm.PointerUp();
-        Check(menuFor == wet && vm.SelectedLayer == wet, "right-click on a flag selects it and opens its menu");
+        Check(menuFor == wet && vm.CurrentFlag == wet, "right-click on a flag selects it and opens its menu");
         menuFor = null;
         vm.PointerDown(12000, 7000, true, KeyModifiers.None); vm.PointerUp();
         Check(menuFor == null, "right-click on empty map opens no flag menu");
@@ -667,21 +712,36 @@ static class NationTests
         var oldEra = vm.EraLayers.First(e => e != newEra);
         var newMap = newEra.Children.First(n => n.Role == LayerRole.EraMap).Pixels!;
         Fill(newMap, SKRectI.Create(6800, 2800, 400, 400), SKColor.Parse("#4A6B4E"));
-        var cloned = newEra.Children.First(n => n.Flag != null && n.Flag.Rect == land.Flag.Rect);
+        var cloned = vm.AllFlags().First(r => r.Node.Parent == newEra && r.Flag.Rect == land.Flag.Rect);
         vm.ShowNations = false; vm.ShowNations = true; // reopening reads every flag again
         Check(cloned.Flag!.Color == SKColor.Parse("#4A6B4E") && land.Flag.Color == SKColor.Parse("#C84B3C"),
             $"each era's flags read their own era's map ({cloned.Flag.Color}, {land.Flag.Color}, old era shown: {oldEra.IsVisible})");
-        Check(vm.Nations.Count == 4 && vm.Nations[0].Era == newEra.Name, $"newest era listed first ({vm.Nations.Count}, {vm.Nations[0].Era})");
+        Check(vm.Nations.Count() == 4 && vm.NationGroups.Count == 2 && vm.NationGroups[0].Era == newEra && vm.NationGroups[0].IsActive, $"one group per era, newest first ({vm.Nations.Count()}, {vm.NationGroups[0].Title})");
+        // only shown layers: the hidden era's flags leave the list
+        vm.OnlyShownLayers = true;
+        Check(vm.NationGroups.Count == 1 && vm.NationGroups[0].Era == newEra && vm.NationCount == "2 of 4 flags", $"only shown layers lists only the shown era ({vm.NationCount})");
+        vm.OnlyShownLayers = false;
+        vm.NationGroups[1].IsExpanded = false;
+        vm.RefreshNations();
+        Check(!vm.NationGroups[1].IsExpanded && vm.NationGroups[0].IsExpanded, "a folded era stays folded");
+        vm.NationGroups[1].IsExpanded = true;
+        // the tabs
+        Check(vm.PanelTab == 2, "Nations is the third tab");
+        vm.PanelTab = 1;
+        Check(!vm.ShowNations && vm.IsGlobalView && vm.PanelTab == 1, "Global Stack tab");
+        vm.PanelTab = 0;
+        Check(vm.IsErasView && vm.PanelTab == 0, "Eras tab");
+        vm.PanelTab = 2;
 
         // delete
         vm.DeleteFlag(wet);
-        Check(!vm.Document.AllNodes().Contains(wet) && vm.Nations.Count == 3, "Delete flag removes it from the map and the list");
+        Check(!wet.List.Contains(wet.Flag) && vm.Nations.Count() == 3, "Delete flag removes it from the map and the list");
 
         // saved in the map
         var path = Path.Combine(root, "n.midad");
         DocumentIO.SaveMidad(vm.Document, path);
         using var back = DocumentIO.LoadMidad(path);
-        var colours = back.AllNodes().Where(n => n.Flag != null).Select(n => n.Flag!.Color).ToList();
+        var colours = back.AllNodes().Where(n => n.PlacedFlags != null).SelectMany(n => n.PlacedFlags!).Select(f => f.Color).ToList();
         Check(colours.Contains(SKColor.Parse("#C84B3C")) && colours.Contains(SKColor.Parse("#4A6B4E")), "territory colours are saved in the .midad");
         Directory.Delete(root, true);
         return fails;

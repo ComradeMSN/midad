@@ -365,19 +365,24 @@ public partial class MainWindow : Window
 
     private void Nation_Tapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Control { DataContext: NationRow r } && Vm is { } vm) vm.GoToNation(r.Node);
+        if (sender is Control { DataContext: NationRow r } && Vm is { } vm) vm.GoToNation(r.Ref);
+    }
+
+    private void NationGroup_Tapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: NationGroup g }) g.IsExpanded = !g.IsExpanded;
     }
 
     private void Nation_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Control { DataContext: NationRow r } && Vm is { } vm) vm.RenameFlag(r.Node);
+        if (sender is Control { DataContext: NationRow r } && Vm is { } vm) vm.RenameFlag(r.Ref);
     }
 
     private void Nation_ContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (sender is not Control { DataContext: NationRow r } c || Vm is not { } vm) return;
-        vm.GoToNation(r.Node);
-        FlagMenu(r.Node).Open(c);
+        vm.GoToNation(r.Ref);
+        FlagMenu(r.Ref).Open(c);
         e.Handled = true;
     }
 
@@ -385,10 +390,10 @@ public partial class MainWindow : Window
     /// The menu of a placed flag (right-click on the map with the Flag tool, or in the Nations list): rename, which
     /// name it shows (country, official state name, acronym, from its library entry), its territory colour, delete.
     /// </summary>
-    private ContextMenu FlagMenu(LayerNode n)
+    private ContextMenu FlagMenu(FlagRef n)
     {
         var vm = Vm!;
-        var f = n.Flag!;
+        var f = n.Flag;
         var items = new List<object>();
         MenuItem Item(string header, Action act, bool enabled = true, string? tip = null)
         {
@@ -730,7 +735,13 @@ public partial class MainWindow : Window
         var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         foreach (var (role, text) in TypeChoices)
         {
-            var item = new MenuItem { Header = (n.Role == role ? "\u2713  " : "     ") + text, Tag = "role:" + role, DataContext = n };
+            // per the user: each type's icon first, so a type is quick to find
+            var item = new MenuItem
+            {
+                Header = text, Tag = "role:" + role, DataContext = n,
+                Icon = new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Data = LayerNode.IconFor(role) },
+                ToggleType = MenuItemToggleType.Radio, IsChecked = n.Role == role,
+            };
             item.Click += LayerMenu_Click;
             flyout.Items.Add(item);
         }

@@ -204,70 +204,133 @@ public static class FlagRender
         return SKRectI.Ceiling(b);
     }
 
+    /// <summary>Redraws a layer holding one flag.</summary>
+    public static void Render(TileBuffer buf, PlacedFlag flag, FlagLook? look = null) => RenderAll(buf, [flag], look);
+
+    /// <summary>The tiles a box covers (clipped to the map).</summary>
+    private static IEnumerable<(int, int)> TilesOf(SKRectI r, TileBuffer buf)
+    {
+        r = SKRectI.Intersect(r, SKRectI.Create(0, 0, buf.Width, buf.Height));
+        if (r.IsEmpty) yield break;
+        for (var ty = r.Top / T; ty <= (r.Bottom - 1) / T; ty++)
+        for (var tx = r.Left / T; tx <= (r.Right - 1) / T; tx++)
+            yield return (tx, ty);
+    }
+
     /// <summary>
-    /// Redraws a flag layer: every tile the flag covers gets its finished pixels in one go (so the
-    /// screen never shows a half-drawn flag), and tiles it left are freed.
+    /// Redraws a Flags layer from its flags (bottom first, later flags on top). Every tile a flag covers gets its
+    /// finished pixels in one go (so the screen never shows a half-drawn flag) and tiles no flag covers are freed.
+    /// With <paramref name="dirty"/>, only the tiles in that box are redrawn (a moved flag: its old and new box).
     /// </summary>
-    public static void Render(TileBuffer buf, PlacedFlag flag, FlagLook? look = null)
+    public static void RenderAll(TileBuffer buf, IReadOnlyList<PlacedFlag> flags, FlagLook? look = null, SKRectI? dirty = null)
     {
         look ??= FlagLook.Default;
-        var r = flag.Rect;
-        var name = Name(flag, look);
-        var bounds = Bounds(flag, look);
-        var mapRect = SKRectI.Intersect(bounds, SKRectI.Create(0, 0, buf.Width, buf.Height));
+        var bounds = flags.Select(f => Bounds(f, look)).ToArray();
         var wanted = new HashSet<(int, int)>();
-        if (!mapRect.IsEmpty)
-            for (var ty = mapRect.Top / T; ty <= (mapRect.Bottom - 1) / T; ty++)
-            for (var tx = mapRect.Left / T; tx <= (mapRect.Right - 1) / T; tx++)
-                wanted.Add((tx, ty));
-        foreach (var key in buf.Keys())
-            if (!wanted.Contains(key)) buf.RestoreTile(key.tx, key.ty, null);
+        for (var i = 0; i < flags.Count; i++)
+            foreach (var t in TilesOf(bounds[i], buf)) wanted.Add(t);
+        HashSet<(int, int)>? only = dirty is { } d ? TilesOf(d, buf).ToHashSet() : null;
+        foreach (var key in buf.Keys().ToList())
+            if (!wanted.Contains(key) && (only == null || only.Contains(key))) buf.RestoreTile(key.tx, key.ty, null);
+        if (only != null) wanted.IntersectWith(only);
         if (wanted.Count == 0) return;
 
-        var scaled = flag.Picture.Scaled(r.Width, r.Height);
-        using var blob = name?.Text.ToBlob();
         using var framePaint = new SKPaint { Color = FlagLook.FrameColor, IsAntialias = false, Style = SKPaintStyle.Fill };
         using var textPaint = new SKPaint { Color = FlagLook.NameColor, IsAntialias = true };
         using var strokePaint = new SKPaint { Color = FlagLook.OutlineColor, IsAntialias = true, Style = SKPaintStyle.Stroke,
-            StrokeWidth = name?.Stroke ?? 2, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
-        var fr = look.FrameFor(r.Height);
-        using var tile = new SKBitmap(new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul));
-        foreach (var (tx, ty) in wanted)
+            StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
+        // what each flag needs, made once (only for flags that touch a wanted tile)
+        var parts = new (SKBitmap Pic, SKTextBlob? Blob, SKPoint Origin, float Stroke, int Frame)?[flags.Count];
+        try
         {
-            tile.Erase(SKColors.Transparent);
-            using (var c = new SKCanvas(tile))
+            for (var i = 0; i < flags.Count; i++)
             {
-                c.Translate(-tx * T, -ty * T);
-                if (fr > 0)
-                    c.DrawRect(new SKRect(r.Left - fr, r.Top - fr, r.Right + fr, r.Bottom + fr), framePaint);
-                c.DrawBitmap(scaled, r.Left, r.Top);
-                if (blob != null)
-                {
-                    // outline first, then the white letters over it (only the outer half of the stroke shows)
-                    c.DrawText(blob, name!.Value.Origin.X, name.Value.Origin.Y, strokePaint);
-                    c.DrawText(blob, name.Value.Origin.X, name.Value.Origin.Y, textPaint);
-                }
+                if (!TilesOf(bounds[i], buf).Any(wanted.Contains)) continue;
+                var f = flags[i];
+                var name = Name(f, look);
+                parts[i] = (f.Picture.Scaled(f.Rect.Width, f.Rect.Height), name?.Text.ToBlob(), name?.Origin ?? default, name?.Stroke ?? 2, look.FrameFor(f.Rect.Height));
             }
-            buf.RestoreTile(tx, ty, tile.GetPixelSpan().ToArray());
+            using var tile = new SKBitmap(new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul));
+            foreach (var (tx, ty) in wanted)
+            {
+                tile.Erase(SKColors.Transparent);
+                var tileRect = SKRectI.Create(tx * T, ty * T, T, T);
+                using (var c = new SKCanvas(tile))
+                {
+                    c.Translate(-tx * T, -ty * T);
+                    for (var i = 0; i < flags.Count; i++)
+                    {
+                        if (parts[i] is not { } p || SKRectI.Intersect(bounds[i], tileRect).IsEmpty) continue;
+                        var r = flags[i].Rect;
+                        if (p.Frame > 0)
+                            c.DrawRect(new SKRect(r.Left - p.Frame, r.Top - p.Frame, r.Right + p.Frame, r.Bottom + p.Frame), framePaint);
+                        c.DrawBitmap(p.Pic, r.Left, r.Top);
+                        if (p.Blob != null)
+                        {
+                            // outline first, then the white letters over it (only the outer half of the stroke shows)
+                            strokePaint.StrokeWidth = p.Stroke;
+                            c.DrawText(p.Blob, p.Origin.X, p.Origin.Y, strokePaint);
+                            c.DrawText(p.Blob, p.Origin.X, p.Origin.Y, textPaint);
+                        }
+                    }
+                }
+                buf.RestoreTile(tx, ty, tile.GetPixelSpan().ToArray());
+            }
+        }
+        finally
+        {
+            foreach (var p in parts) p?.Blob?.Dispose();
         }
     }
 }
 
-/// <summary>One undo step that moves or resizes a placed flag.</summary>
-public sealed class FlagEditCommand(string name, TileBuffer buffer, PlacedFlag flag, SKRectI before, SKRectI after, Func<FlagLook>? look = null, Action? changed = null) : IUndoCommand
+/// <summary>One undo step that moves or resizes a placed flag (the whole Flags layer is redrawn where it changed).</summary>
+public sealed class FlagEditCommand : IUndoCommand
 {
-    public string Name { get; } = name;
-    public PlacedFlag Flag { get; } = flag;
-    public SKRectI Before { get; } = before;
-    public SKRectI After { get; } = after;
+    private readonly TileBuffer _buffer;
+    private readonly IReadOnlyList<PlacedFlag> _all;
+    private readonly Func<FlagLook>? _look;
+    private readonly Action? _changed;
+
+    public FlagEditCommand(string name, TileBuffer buffer, PlacedFlag flag, SKRectI before, SKRectI after, Func<FlagLook>? look = null, Action? changed = null)
+        : this(name, buffer, [flag], flag, before, after, look, changed) { }
+
+    public FlagEditCommand(string name, TileBuffer buffer, IReadOnlyList<PlacedFlag> all, PlacedFlag flag, SKRectI before, SKRectI after, Func<FlagLook>? look = null, Action? changed = null)
+    {
+        Name = name; _buffer = buffer; _all = all; Flag = flag; Before = before; After = after; _look = look; _changed = changed;
+    }
+
+    public string Name { get; }
+    public PlacedFlag Flag { get; }
+    public SKRectI Before { get; }
+    public SKRectI After { get; }
     public DateTime Made { get; } = DateTime.UtcNow;
     public void Undo() => Apply(Before);
     public void Redo() => Apply(After);
 
     private void Apply(SKRectI r)
     {
+        var look = _look?.Invoke() ?? FlagLook.Default;
+        var old = FlagRender.Bounds(Flag, look);
         Flag.Rect = r;
-        FlagRender.Render(buffer, Flag, look?.Invoke());
+        var now = FlagRender.Bounds(Flag, look);
+        FlagRender.RenderAll(_buffer, _all, look, SKRectI.Union(old, now));
+        _changed?.Invoke();
+    }
+}
+
+/// <summary>One undo step that adds, removes or reorders the flags of a Flags layer (the list before and after).</summary>
+public sealed class FlagListCommand(string name, List<PlacedFlag> list, TileBuffer buffer, IReadOnlyList<PlacedFlag> before, IReadOnlyList<PlacedFlag> after, Func<FlagLook> look, Action? changed = null) : IUndoCommand
+{
+    public string Name { get; } = name;
+    public void Undo() => Apply(before);
+    public void Redo() => Apply(after);
+
+    private void Apply(IReadOnlyList<PlacedFlag> flags)
+    {
+        list.Clear();
+        list.AddRange(flags);
+        FlagRender.RenderAll(buffer, list, look());
         changed?.Invoke();
     }
 }

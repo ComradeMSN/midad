@@ -9,23 +9,23 @@ using SkiaSharp;
 
 namespace Midad.ViewModels;
 
-/// <summary>One placed flag in the Nations list: its territory colour, a mini flag, its name and its era.</summary>
+/// <summary>One placed flag in the Nations list: its territory colour, a mini flag and its name.</summary>
 public sealed partial class NationRow : ObservableObject
 {
-    public NationRow(LayerNode node, string name, string era, Bitmap? thumb)
+    public NationRow(FlagRef r, string name, string era, Bitmap? thumb)
     {
-        Node = node;
+        Ref = r;
         Name = name;
         Era = era;
         Thumb = thumb;
-        if (node.Flag?.Color is { } c)
+        if (r.Flag.Color is { } c)
         {
             ColorBrush = new SolidColorBrush(Color.FromRgb(c.Red, c.Green, c.Blue));
             Hex = $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}";
         }
     }
 
-    public LayerNode Node { get; }
+    public FlagRef Ref { get; }
     public string Name { get; }
     public string Era { get; }
     public Bitmap? Thumb { get; }
@@ -38,26 +38,62 @@ public sealed partial class NationRow : ObservableObject
     [ObservableProperty] private bool _isCurrent;
 }
 
+/// <summary>The flags of one era in the Nations tab (folds like an era folder).</summary>
+public sealed partial class NationGroup : ObservableObject
+{
+    public NationGroup(LayerNode? era, string title, bool active, bool expanded)
+    {
+        Era = era; Title = title; IsActive = active; _isExpanded = expanded;
+    }
+
+    public LayerNode? Era { get; }
+    public string Title { get; }
+    public bool IsActive { get; }
+    public ObservableCollection<NationRow> Rows { get; } = new();
+    public string CountText => Rows.Count.ToString();
+    [ObservableProperty] private bool _isExpanded;
+    /// <summary>Remembers the fold state per era while Midad runs.</summary>
+    public Action<bool>? Folded { get; set; }
+    partial void OnIsExpandedChanged(bool value) => Folded?.Invoke(value);
+}
+
 /// <summary>
-/// Nations (per the user: no swatch clutter in Colors, but a list to find and edit placed flags): a list hidden behind
-/// a flag button in the layer dock header. Each placed flag keeps the colour of the territory under it
-/// (<see cref="NationColor"/>, borders, sea and see-through pixels ignored, the most common colour wins), so Midad
-/// knows which colour is which nation. Right-click a flag (on the map with the Flag tool, or in the list) to rename
-/// it, switch its name between country / official state name / acronym, paint with its colour, or delete it.
+/// Nations (per the user: no swatch clutter in Colors, but a place to find and edit placed flags): the third tab of the
+/// layer dock, [ Eras | Global Stack | Nations ], listing every placed flag under its era (folding like the era
+/// folders; "only shown layers" lists only shown eras and flags). Each placed flag keeps the colour of the territory
+/// under it (<see cref="NationColor"/>, borders, sea and see-through pixels ignored, the most common colour wins), so
+/// Midad knows which colour is which nation. Right-click a flag (on the map with the Flag tool, or in the list) to
+/// rename it, switch its name between country / official state name / acronym, paint with its colour, or delete it.
 /// </summary>
 public partial class MainWindowViewModel
 {
-    /// <summary>The Nations list replaces the layer list in the right dock.</summary>
-    [ObservableProperty] private bool _showNations;
+    /// <summary>The Nations tab is shown instead of the layer list.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PanelTab))] private bool _showNations;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasNationFilter))] private string _nationFilter = "";
     public bool HasNationFilter => NationFilter.Length > 0;
-    public ObservableCollection<NationRow> Nations { get; } = new();
+    public ObservableCollection<NationGroup> NationGroups { get; } = new();
+    /// <summary>Every row of every group, in list order.</summary>
+    public IEnumerable<NationRow> Nations => NationGroups.SelectMany(g => g.Rows);
     [ObservableProperty] private string _nationCount = "";
+    private readonly Dictionary<LayerNode, bool> _nationFolds = new();
+    private bool _nationGlobalFold = true;
+
+    /// <summary>Layer dock tab: 0 Eras, 1 Global Stack, 2 Nations.</summary>
+    public int PanelTab
+    {
+        get => ShowNations ? 2 : IsErasView ? 0 : 1;
+        set
+        {
+            if (value == 2) { ShowNations = true; return; }
+            ShowNations = false;
+            IsErasView = value == 0;
+        }
+    }
 
     /// <summary>The map view should centre on this map point (the window does it).</summary>
     public event Action<double, double>? CenterRequested;
     /// <summary>A flag was right-clicked on the map: the window opens its menu.</summary>
-    public event Action<LayerNode>? FlagMenuRequested;
+    public event Action<FlagRef>? FlagMenuRequested;
     /// <summary>The selected flag's name box should get the keyboard.</summary>
     public event Action? FlagNameFocusRequested;
 
@@ -65,7 +101,7 @@ public partial class MainWindowViewModel
 
     partial void OnShowNationsChanged(bool value)
     {
-        if (!value) return;
+        if (!value) { NationGroups.Clear(); return; }
         LearnAllNationColors();
         RefreshNations();
     }
@@ -74,9 +110,6 @@ public partial class MainWindowViewModel
 
     [RelayCommand]
     private void ClearNationFilter() => NationFilter = "";
-
-    [RelayCommand]
-    private void ToggleNations() => ShowNations = !ShowNations;
 
     // ---------------- Territory colour ----------------
 
@@ -102,10 +135,10 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>Reads the territory colour under a flag (its picture's box). True when it changed.</summary>
-    public bool LearnNationColor(LayerNode n)
+    public bool LearnNationColor(FlagRef r)
     {
-        if (n.Flag is not { } f) return false;
-        var c = NationColor.Learn(NationSources(n), Document.Width, Document.Height, f.Rect, Document.Background);
+        var f = r.Flag;
+        var c = NationColor.Learn(NationSources(r.Node), Document.Width, Document.Height, f.Rect, Document.Background);
         if (c == f.Color) return false;
         f.Color = c;
         return true;
@@ -113,8 +146,7 @@ public partial class MainWindowViewModel
 
     private void LearnAllNationColors()
     {
-        foreach (var n in Document.AllNodes())
-            if (n.Flag != null) LearnNationColor(n);
+        foreach (var r in AllFlags()) LearnNationColor(r);
     }
 
     // ---------------- The list ----------------
@@ -131,56 +163,85 @@ public partial class MainWindowViewModel
     private string FlagTitle(PlacedFlag f) =>
         (IsArabic && f.NameAr.Trim().Length > 0 ? f.NameAr : f.NameEn.Trim().Length > 0 ? f.NameEn : f.NameAr).Trim();
 
-    /// <summary>Rebuilds the Nations list (eras top to bottom as in the panel, names A to Z within an era).</summary>
+    private static bool ShownInPanel(LayerNode n)
+    {
+        for (LayerNode? p = n; p != null; p = p.Parent)
+            if (!p.IsVisible) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Rebuilds the Nations tab: one group per era in panel order (then the Global Stack), names A to Z within it.
+    /// With "only shown layers" on, hidden eras and hidden flag layers are left out.
+    /// </summary>
     public void RefreshNations()
     {
         if (!ShowNations) return;
         var words = FlagLibrary.Norm(NationFilter).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var eraOrder = EraLayers.Select((e, i) => (e, i)).ToDictionary(x => x.e, x => x.i);
-        var rows = new List<(int Era, string Name, NationRow Row)>();
         var total = 0;
-        foreach (var n in Document.AllNodes())
+        var shown = 0;
+        var groups = new List<NationGroup>();
+        NationGroup? Group(LayerNode? era)
         {
-            if (n.Flag is not { } f) continue;
+            var g = groups.FirstOrDefault(x => x.Era == era);
+            if (g != null) return g;
+            var expanded = era == null ? _nationGlobalFold : _nationFolds.GetValueOrDefault(era, true);
+            g = new NationGroup(era, era?.Name ?? "Global Stack", era != null && era == ActiveEra, expanded || words.Length > 0);
+            g.Folded = v => { if (era == null) _nationGlobalFold = v; else _nationFolds[era] = v; };
+            groups.Add(g);
+            return g;
+        }
+        var flags = AllFlags().ToList();
+        foreach (var era in EraLayers) if (flags.Any(r => EraOf(r.Node) == era)) Group(era);
+        foreach (var r in flags)
+        {
             total++;
-            var era = EraOf(n);
+            if (OnlyShownLayers && !ShownInPanel(r.Node)) continue;
+            var f = r.Flag;
+            var era = EraOf(r.Node);
             var name = FlagTitle(f);
-            if (name.Length == 0) name = n.Name;
+            if (name.Length == 0) name = r.Node.Name;
             var hex = f.Color is { } c ? $"{c.Red:x2}{c.Green:x2}{c.Blue:x2}" : "";
             var text = FlagLibrary.Norm($"{f.NameEn} {f.NameAr} {era?.Name} {f.Year} {hex}");
             if (!words.All(text.Contains)) continue;
-            rows.Add((era != null && eraOrder.TryGetValue(era, out var k) ? k : int.MaxValue, name,
-                new NationRow(n, name, era?.Name ?? "Global", NationThumb(f)) { IsCurrent = n == SelectedLayer }));
+            shown++;
+            Group(era)!.Rows.Add(new NationRow(r, name, era?.Name ?? "Global", NationThumb(f)) { IsCurrent = IsSelectedFlag(r) });
         }
-        Nations.Clear();
-        foreach (var r in rows.OrderBy(r => r.Era).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)) Nations.Add(r.Row);
+        NationGroups.Clear();
+        foreach (var g in groups.Where(g => g.Rows.Count > 0))
+        {
+            var sorted = g.Rows.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            g.Rows.Clear();
+            foreach (var r in sorted) g.Rows.Add(r);
+            NationGroups.Add(g);
+        }
         NationCount = total == 0 ? "No flags placed yet. Use the Flag tool (G) to place one."
-            : rows.Count == total ? $"{total} flag{(total == 1 ? "" : "s")}" : $"{rows.Count} of {total} flags";
+            : shown == total ? $"{total} flag{(total == 1 ? "" : "s")}" : $"{shown} of {total} flags";
     }
+
+    private bool IsSelectedFlag(FlagRef r) => SelectedLayer == r.Node && _flagSel == r.Flag;
 
     private void MarkCurrentNation()
     {
-        foreach (var r in Nations) r.IsCurrent = r.Node == SelectedLayer;
+        foreach (var r in Nations) r.IsCurrent = IsSelectedFlag(r.Ref);
     }
 
     /// <summary>Click in the list: the flag is selected with the Flag tool, its era made active, and the view centred on it.</summary>
-    public void GoToNation(LayerNode n)
+    public void GoToNation(FlagRef r)
     {
-        if (n.Flag is not { } f || !Attached(n)) return;
+        if (!Attached(r.Node) || !r.List.Contains(r.Flag)) return;
         if (SelectedTool.Kind != ToolKind.Flag) SelectToolByKey("G");
-        if (!n.IsVisible) n.IsVisible = true;
-        _flagLetGo = null;
-        SelectedLayer = n;
-        OnFlagSelectionChanged();
-        MarkCurrentNation();
+        if (!r.Node.IsVisible) r.Node.IsVisible = true;
+        SelectFlag(r);
+        var f = r.Flag;
         CenterRequested?.Invoke(f.Rect.Left + f.Rect.Width / 2.0, f.Rect.Top + f.Rect.Height / 2.0);
-        StatusMessage = $"{FlagTitle(f)}{(EraOf(n) is { } e ? $" ({e.Name})" : "")}: drag to move, right-click for more";
+        StatusMessage = $"{FlagTitle(f)}{(EraOf(r.Node) is { } e ? $" ({e.Name})" : "")}: drag to move, right-click for more";
     }
 
     /// <summary>Rename (menu or double-click): the flag is selected and its name box gets the keyboard.</summary>
-    public void RenameFlag(LayerNode n)
+    public void RenameFlag(FlagRef r)
     {
-        GoToNation(n);
+        GoToNation(r);
         FlagNameFocusRequested?.Invoke();
     }
 
@@ -188,9 +249,7 @@ public partial class MainWindowViewModel
     private bool FlagMenuAt(double x, double y)
     {
         if (FlagAt(x, y) is not { } hit) return false;
-        _flagLetGo = null;
-        if (SelectedLayer != hit) SelectedLayer = hit;
-        OnFlagSelectionChanged();
+        SelectFlag(hit);
         FlagMenuRequested?.Invoke(hit);
         return true;
     }
@@ -221,10 +280,10 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>Shows the flag's country name, official state name or acronym (from its library entry). One undo step.</summary>
-    public void SetFlagNameKind(LayerNode n, string kind)
+    public void SetFlagNameKind(FlagRef r, string kind)
     {
-        if (n.Flag is not { } f || EntryOf(f) is not { } e || NamesFor(e, kind) is not { } nm) return;
-        RenameFlags([(n, nm.En, nm.Ar)], kind == "official" ? "Official Name" : kind == "acronym" ? "Acronym Name" : "Country Name");
+        if (EntryOf(r.Flag) is not { } e || NamesFor(e, kind) is not { } nm) return;
+        RenameFlags([(r, nm.En, nm.Ar)], kind == "official" ? "Official Name" : kind == "acronym" ? "Acronym Name" : "Country Name");
     }
 
     /// <summary>
@@ -234,12 +293,11 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void AllNamesKind(string kind)
     {
-        var changes = new List<(LayerNode, string, string)>();
+        var changes = new List<(FlagRef, string, string)>();
         var skipped = 0;
-        foreach (var n in Document.AllNodes())
+        foreach (var r in AllFlags())
         {
-            if (n.Flag is not { } f) continue;
-            if (EntryOf(f) is { } e && NamesFor(e, kind) is { } nm) changes.Add((n, nm.En, nm.Ar));
+            if (EntryOf(r.Flag) is { } e && NamesFor(e, kind) is { } nm) changes.Add((r, nm.En, nm.Ar));
             else skipped++;
         }
         var what = kind == "official" ? "official state names" : "country names";
@@ -250,11 +308,11 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>Renames flags (both languages) as one undo step. Returns how many changed.</summary>
-    private int RenameFlags(IEnumerable<(LayerNode Node, string En, string Ar)> changes, string stepName)
+    private int RenameFlags(IEnumerable<(FlagRef Ref, string En, string Ar)> changes, string stepName)
     {
         var items = changes
-            .Where(c => c.Node is { Flag: { } f, Pixels: not null } && (f.NameEn != c.En || f.NameAr != c.Ar))
-            .Select(c => new FlagNamesCommand.Item(c.Node.Flag!, c.Node.Pixels!, c.Node.Flag!.NameEn, c.Node.Flag.NameAr, c.En, c.Ar))
+            .Where(c => c.Ref.Flag.NameEn != c.En || c.Ref.Flag.NameAr != c.Ar)
+            .Select(c => new FlagNamesCommand.Item(c.Ref.Flag, c.Ref.Pixels, c.Ref.List, c.Ref.Flag.NameEn, c.Ref.Flag.NameAr, c.En, c.Ar))
             .ToList();
         if (items.Count == 0) return 0;
         var cmd = new FlagNamesCommand(stepName, items, () => CurrentFlagLook, FlagNamesChanged);
@@ -272,35 +330,28 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>Paint with the territory colour under a flag (it becomes the primary colour).</summary>
-    public void UseNationColor(LayerNode n)
+    public void UseNationColor(FlagRef r)
     {
-        if (n.Flag?.Color is not { } c) return;
+        if (r.Flag.Color is not { } c) return;
         PrimaryColor = Color.FromRgb(c.Red, c.Green, c.Blue);
-        StatusMessage = $"Paint colour: {FlagTitle(n.Flag)} #{c.Red:X2}{c.Green:X2}{c.Blue:X2}";
+        StatusMessage = $"Paint colour: {FlagTitle(r.Flag)} #{c.Red:X2}{c.Green:X2}{c.Blue:X2}";
     }
 
     /// <summary>Reads the territory colour under a flag again (after the map was repainted).</summary>
-    public void RelearnNationColor(LayerNode n)
+    public void RelearnNationColor(FlagRef r)
     {
-        if (n.Flag is not { } f) return;
-        LearnNationColor(n);
+        var f = r.Flag;
+        LearnNationColor(r);
         StatusMessage = f.Color is { } c ? $"{FlagTitle(f)}: territory colour #{c.Red:X2}{c.Green:X2}{c.Blue:X2}"
             : $"{FlagTitle(f)}: no territory colour under this flag (only borders, sea or empty map)";
         RefreshNations();
-    }
-
-    public void DeleteFlag(LayerNode n)
-    {
-        if (n.Flag == null) return;
-        if (n.IsLocked) { StatusMessage = $"Layer \"{n.Name}\" is locked"; return; }
-        DeleteLayerCommand.Execute(n);
     }
 }
 
 /// <summary>One undo step that changes the names (EN and AR) of one or more placed flags.</summary>
 public sealed class FlagNamesCommand(string name, IReadOnlyList<FlagNamesCommand.Item> items, Func<FlagLook> look, Action changed) : IUndoCommand
 {
-    public sealed record Item(PlacedFlag Flag, TileBuffer Pixels, string BeforeEn, string BeforeAr, string AfterEn, string AfterAr);
+    public sealed record Item(PlacedFlag Flag, TileBuffer Pixels, IReadOnlyList<PlacedFlag> All, string BeforeEn, string BeforeAr, string AfterEn, string AfterAr);
 
     public string Name { get; } = name;
     public void Undo() => Apply(false);
@@ -309,11 +360,18 @@ public sealed class FlagNamesCommand(string name, IReadOnlyList<FlagNamesCommand
     private void Apply(bool after)
     {
         var l = look();
-        foreach (var i in items)
+        foreach (var g in items.GroupBy(i => i.Pixels))
         {
-            i.Flag.NameEn = after ? i.AfterEn : i.BeforeEn;
-            i.Flag.NameAr = after ? i.AfterAr : i.BeforeAr;
-            FlagRender.Render(i.Pixels, i.Flag, l);
+            SKRectI? dirty = null;
+            foreach (var i in g)
+            {
+                var old = FlagRender.Bounds(i.Flag, l);
+                i.Flag.NameEn = after ? i.AfterEn : i.BeforeEn;
+                i.Flag.NameAr = after ? i.AfterAr : i.BeforeAr;
+                var box = SKRectI.Union(old, FlagRender.Bounds(i.Flag, l));
+                dirty = dirty is { } d ? SKRectI.Union(d, box) : box;
+            }
+            FlagRender.RenderAll(g.Key, g.First().All, l, dirty);
         }
         changed();
     }

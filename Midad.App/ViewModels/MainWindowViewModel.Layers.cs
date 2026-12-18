@@ -22,7 +22,7 @@ public partial class MainWindowViewModel
     public ObservableCollection<LayerNode> EraLayers => Document.Eras;
     public ObservableCollection<LayerNode> GlobalLayers => Document.Globals;
 
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsGlobalView), nameof(CurrentLayers))] private bool _isErasView = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsGlobalView), nameof(CurrentLayers), nameof(PanelTab))] private bool _isErasView = true;
     public bool IsGlobalView { get => !IsErasView; set => IsErasView = !value; }
     public ObservableCollection<LayerNode> CurrentLayers => IsErasView ? EraLayers : GlobalLayers;
 
@@ -340,7 +340,7 @@ public partial class MainWindowViewModel
         if (i + 1 >= list.Count || list[i + 1].Pixels is not { } below) { StatusMessage = "There is no layer below this one to merge into"; return; }
         var target = list[i + 1];
         if (target.IsLocked) { StatusMessage = $"Layer \"{target.Name}\" is locked"; return; }
-        if (target.Flag != null) { StatusMessage = $"\"{target.Name}\" is a placed flag: nothing can be merged into it"; return; }
+        if (target.PlacedFlags != null) { StatusMessage = $"\"{target.Name}\" holds placed flags: nothing can be merged into it"; return; }
         if (target.Labels != null) { StatusMessage = $"\"{target.Name}\" holds labels: nothing can be merged into it"; return; }
         DropPending();
         var session = new TileEditSession(below);
@@ -583,6 +583,7 @@ public partial class MainWindowViewModel
     {
         LayerNode.SetOnlyShown(value);
         foreach (var x in Document.AllNodes()) x.RaiseListed();
+        RefreshNations();
         StatusMessage = value ? "Listing only shown layers" : "Listing every layer";
     }
 

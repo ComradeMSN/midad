@@ -46,6 +46,17 @@
     <Style Selector="Border.flagcard:pointerover">
       <Setter Property="Background" Value="#2E2E2E" />
     </Style>
+    <Style Selector="Border.nationgroup">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.nationgroup:pointerover">
+      <Setter Property="Background" Value="#2E2E2E" />
+    </Style>
+    <Style Selector="Border.nationgroup.activeEra">
+      <Setter Property="Background" Value="{StaticResource ActiveEraBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    </Style>
     <Style Selector="Border.nation">
       <Setter Property="Background" Value="Transparent" />
     </Style>
@@ -700,14 +711,12 @@
                           ToolTip.Tip="Only shown layers: hide hidden layers and eras from this list (click again to list everything)">
               <Path Classes="icon" Data="{x:Static m:Icons.Eye}" />
             </ToggleButton>
-            <ToggleButton DockPanel.Dock="Right" Classes="flat hl" Width="22" Height="20" Margin="3,0,0,0" IsChecked="{Binding ShowNations}"
-                          ToolTip.Tip="Nations: every placed flag with its territory colour. Search, find a flag on the map, rename it, switch to official names. Click again for the layers">
-              <Path Classes="icon" Data="{x:Static m:Icons.Flag}" />
-            </ToggleButton>
             <Border BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3" Padding="1">
-              <Grid ColumnDefinitions="*,*">
-                <RadioButton Classes="seg" GroupName="view" Content="Eras" IsChecked="{Binding IsErasView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                <RadioButton Grid.Column="1" Classes="seg" GroupName="view" Content="Global Stack" IsChecked="{Binding IsGlobalView}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <Grid ColumnDefinitions="*,1.45*,1.15*">
+                <RadioButton Classes="seg" GroupName="view" Content="Eras" IsChecked="{Binding PanelTab, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <RadioButton Grid.Column="1" Classes="seg" GroupName="view" Content="Global Stack" IsChecked="{Binding PanelTab, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <RadioButton Grid.Column="2" Classes="seg" GroupName="view" Content="Nations" IsChecked="{Binding PanelTab, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=2}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                             ToolTip.Tip="Nations: every placed flag under its era, with its territory colour. Search, find a flag on the map, rename it, switch to official names" />
               </Grid>
             </Border>
             </DockPanel>
@@ -891,9 +900,25 @@
               </DockPanel>
             </Border>
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding Nations}">
+              <ItemsControl ItemsSource="{Binding NationGroups}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
+                    <StackPanel>
+                      <Border Classes="nationgroup" Classes.activeEra="{Binding IsActive}" Height="28" Padding="4,0,6,0" BorderThickness="3,0,0,0" Cursor="Hand" Tapped="NationGroup_Tapped"
+                              ToolTip.Tip="Click to fold or open this era's flags">
+                        <DockPanel>
+                          <Path DockPanel.Dock="Left" Classes="icon" Margin="0,0,4,0" VerticalAlignment="Center"
+                                Data="{x:Static m:Icons.ChevronDown}" IsVisible="{Binding IsExpanded}" />
+                          <Path DockPanel.Dock="Left" Classes="icon" Margin="0,0,4,0" VerticalAlignment="Center"
+                                Data="{x:Static m:Icons.ChevronRight}" IsVisible="{Binding !IsExpanded}" />
+                          <Path DockPanel.Dock="Left" Classes="icon" Margin="0,0,6,0" VerticalAlignment="Center" Data="{x:Static m:Icons.Folder}" />
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontSize="11" Opacity="0.55" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                      </Border>
+                      <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding IsExpanded}" Margin="18,0,0,0">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
                     <Border Classes="nation" Classes.current="{Binding IsCurrent}" Height="28" Padding="6,0" Cursor="Hand" ToolTip.Tip="{Binding Tip}"
                             Tapped="Nation_Tapped" DoubleTapped="Nation_DoubleTapped" ContextRequested="Nation_ContextRequested">
                       <DockPanel>
@@ -904,10 +929,13 @@
                         <Border DockPanel.Dock="Left" Height="18" Margin="0,0,8,0" VerticalAlignment="Center" BorderBrush="#000000" BorderThickness="1">
                           <Image Source="{Binding Thumb}" Height="16" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         </Border>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding Era}" FontSize="11" Opacity="0.55" VerticalAlignment="Center" Margin="6,0,0,0" />
                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                       </DockPanel>
                     </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

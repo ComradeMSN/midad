@@ -96,9 +96,9 @@ public partial class MainWindowViewModel
             StatusMessage = $"\"{lab.Name}\" holds labels: edit them with the Text tool (T)";
             return true;
         }
-        if (SelectedLayer is { Flag: not null } flag)
+        if (SelectedLayer is { PlacedFlags: not null } flag)
         {
-            StatusMessage = $"\"{flag.Name}\" is a placed flag: move or resize it with the Flag tool (G)";
+            StatusMessage = $"\"{flag.Name}\" holds placed flags: move or resize them with the Flag tool (G)";
             return true;
         }
         if (SelectedLayer?.IsLocked != true) return false;
