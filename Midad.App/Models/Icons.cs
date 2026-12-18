@@ -88,6 +88,8 @@ public static class Icons
     /// <summary>Occupation layer: a flag-like zone with diagonal hatching.</summary>
     public static Geometry Occupation { get; } = P("M2.5,3.5 H13.5 V12.5 H2.5 Z M2.5,8.5 L7.5,3.5 M2.5,12.5 L11.5,3.5 M6.5,12.5 L13.5,5.5 M10.5,12.5 L13.5,9.5");
     public static Geometry FillStripes { get; } = P("M2.5,2.5 H13.5 V13.5 H2.5 Z M2.5,8 L8,2.5 M2.5,13.5 L13.5,2.5 M8,13.5 L13.5,8");
+    /// <summary>Annex: a square split by a border, the arrow takes the other half.</summary>
+    public static Geometry FillAnnex { get; } = P("M2.5,2.5 H13.5 V13.5 H2.5 Z M8,2.5 V13.5 M4,8 H11 M9,6 L11,8 L9,10");
     public static Geometry LineSolid { get; } = P("M2,8 H14");
     public static Geometry LinePin { get; } = P("M2.5,13.5 L9,7");
     public static Geometry LinePinDot { get; } = P("M14,5 A3,3 0 1 1 8,5 A3,3 0 1 1 14,5 Z");

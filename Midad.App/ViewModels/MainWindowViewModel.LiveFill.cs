@@ -159,6 +159,7 @@ public partial class MainWindowViewModel
         var clip = live.BaseSelection;
         // The region must be found on the pixels as they were before this fill.
         TakeLiveOff(live);
+        if (PatternIndex == 2) { await RunAnnexBucket(live, global, tol, gap, lockB, px, py, clip); return; }
         if (PatternIndex == 1) { await RunStripeBucket(live, global, color, tol, opacity, gap, lockB, px, py, clip); return; }
         StatusMessage = "Filling...";
         var sw = Stopwatch.StartNew();

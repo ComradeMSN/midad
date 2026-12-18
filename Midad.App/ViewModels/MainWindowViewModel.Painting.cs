@@ -125,6 +125,8 @@ public partial class MainWindowViewModel : ICanvasToolHost
         if (SelectedTool.Kind == ToolKind.Text) { LabelUp(); return; }
         if (_liveDragging) { LiveDragEnd(); return; }
         if (_session == null) return;
+        var annexNote = _annexStroke && _stroke != null ? FinishAnnexStroke(_stroke, _session) : null;
+        _annexStroke = false;
         IUndoCommand? cmd = _session.Commit(_strokeName);
         if (_strokeExtra.Count > 0)
         {
@@ -136,6 +138,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         _stroke = null;
         _dash = null;
         _session = null;
+        if (annexNote != null && cmd != null) { AfterEdit(annexNote); return; }
         AfterEdit(cmd is TileDiffCommand td ? $"{_strokeName} stroke ({td.TileCount} tile{(td.TileCount == 1 ? "" : "s")})" : cmd != null ? $"{_strokeName} stroke" : "Nothing changed");
     }
 
@@ -207,6 +210,18 @@ public partial class MainWindowViewModel : ICanvasToolHost
         _session = new TileEditSession(buffer);
         var settings = new StrokeSettings(Math.Max(1, size), ShapeIndex == 1, ToolOpacity / 100.0, HardEdge, BorderLock, ToSk(color), erase, Clip);
         _dash = null;
+        _annexStroke = false;
+        if (!erase && PatternIndex == 2 && SelectedTool.Kind == ToolKind.Brush)
+        {
+            // Annex brush (per the user): paint over the land you take, in the nation's (Secondary) colour
+            _annexStroke = true;
+            _strokeName = "Annex";
+            settings = settings with { Color = ToSk(SecondaryColor), Opacity = 1, HardEdge = true, BorderLock = true,
+                Skip = Annex.BrushSkips(Annex.Argb(ToSk(PrimaryColor))) };
+            _stroke = new Stroke(buffer, settings, _session, x, y);
+            CanvasInvalidated?.Invoke();
+            return;
+        }
         if (!erase && PatternIndex == 1 && SelectedTool.Kind == ToolKind.Brush)
         {
             // Occupation (dashed) brush, per the user: paint, stop (see-through or the other colour), paint again

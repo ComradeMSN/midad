@@ -4,7 +4,7 @@ namespace Midad.Engine;
 
 /// <summary>Clip, when set, limits painting to the current selection (as in Paint.NET).</summary>
 public sealed record StrokeSettings(int Size, bool Square, double Opacity, bool HardEdge, bool BorderLock, SKColor Color, bool Erase,
-    SelectionMask? Clip = null);
+    SelectionMask? Clip = null, Func<uint, bool>? Skip = null);
 
 /// <summary>
 /// One brush or eraser stroke. Every pixel's result is computed from its ORIGINAL value
@@ -47,6 +47,21 @@ public sealed class Stroke
     }
 
     private static bool IsLocked(byte r, byte g, byte b, byte a) => BorderLock.IsLocked(r, g, b, a);
+
+    /// <summary>The pixels this stroke painted (Annex brush).</summary>
+    public SelectionMask PaintedMask()
+    {
+        var m = new SelectionMask(_buf.Width, _buf.Height);
+        foreach (var ((tx, ty), cov) in _coverage)
+        {
+            var bits = new ulong[T * T / 64];
+            var any = false;
+            for (var i = 0; i < cov.Length; i++)
+                if (cov[i] != 0) { bits[i >> 6] |= 1UL << (i & 63); any = true; }
+            if (any) m.PutTile(tx, ty, bits);
+        }
+        return m;
+    }
 
     /// <summary>Pixel-centre snapping: odd sizes centre on a pixel, even sizes on a pixel corner, so edges stay crisp.</summary>
     public static (double cx, double cy) SnapCenter(double x, double y, int size) =>
@@ -96,6 +111,7 @@ public sealed class Stroke
                         byte ob = 0, og = 0, or = 0, oa = 0;
                         if (before != null) { ob = before[o]; og = before[o + 1]; or = before[o + 2]; oa = before[o + 3]; }
                         if (_lockActive && IsLocked(or, og, ob, oa)) continue;
+                        if (_s.Skip != null && _s.Skip(FloodFill.Straight(((uint)oa << 24) | ((uint)or << 16) | ((uint)og << 8) | ob))) continue;
 
                         cov[ci] = c;
                         var a = _s.Opacity * c / 255.0; // 0..1 effective strength
