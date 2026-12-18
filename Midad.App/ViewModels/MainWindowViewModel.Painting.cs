@@ -44,6 +44,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
             _toolBeforePicker = oldValue;
         if (newValue.Kind != ToolKind.Picker) { _pickForLock = false; _pickForGlow = false; } // another tool cancels the lock pick
         if (oldValue != null && oldValue.Kind != newValue.Kind) OnToolSwitchedAway();
+        if (oldValue?.Kind != newValue.Kind) SwapToolModes(oldValue?.Kind, newValue.Kind);
         RememberPreviousTool(oldValue);
         OnFlagSelectionChanged();
         OnLabelToolChanged();
