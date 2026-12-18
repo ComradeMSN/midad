@@ -9,7 +9,8 @@ using SkiaSharp;
 
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
-var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool() + UpdateTests.Tool();
+var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool()
+    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -743,6 +744,159 @@ static class NationTests
         using var back = DocumentIO.LoadMidad(path);
         var colours = back.AllNodes().Where(n => n.PlacedFlags != null).SelectMany(n => n.PlacedFlags!).Select(f => f.Color).ToList();
         Check(colours.Contains(SKColor.Parse("#C84B3C")) && colours.Contains(SKColor.Parse("#4A6B4E")), "territory colours are saved in the .midad");
+        Directory.Delete(root, true);
+        return fails;
+    }
+}
+
+/// <summary>Batch export (Phase 4): eras x ENG / AR, each era drawn alone, flags / labels in the language, glow per era, no references.</summary>
+static class BatchTests
+{
+    private static int fails;
+    private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+    private static readonly Avalonia.Media.Color Clear = Avalonia.Media.Colors.Transparent;
+
+    private static void Fill(TileBuffer b, SKRectI r, SKColor c) =>
+        b.DrawRegion(r, cv => { using var p = new SKPaint { Color = c, IsAntialias = false }; cv.DrawRect(r.Left, r.Top, r.Width, r.Height, p); });
+
+    public static readonly SKColor Land1939 = SKColor.Parse("#C84B3C"), Land1945 = SKColor.Parse("#4A6B4E"), Sea = SKColor.Parse("#34587C");
+
+    /// <summary>
+    /// 1200 x 800 map: sea base; era 1939 (red land with a black border line at x 600..609, a Flags layer and a Labels layer);
+    /// era 1945 (green land, no border, a 50% blue reference layer); a Glow layer in the Global Stack.
+    /// Shown now: 1945 only, the way a user leaves it after working on the newest era.
+    /// </summary>
+    public static CanvasDocument MakeDoc()
+    {
+        var doc = new CanvasDocument(1200, 800) { Background = SKColors.White };
+        var baseLayer = new LayerNode("Base Ocean", LayerRole.Base, Clear) { Pixels = doc.NewBuffer() };
+        Fill(baseLayer.Pixels, SKRectI.Create(0, 0, 1200, 800), Sea);
+        doc.Globals.Add(new LayerNode("Border Glow", LayerRole.Glow, Clear) { Pixels = doc.NewBuffer(), Glow = new GlowSettings { Radius = 6 } });
+        doc.Globals.Add(baseLayer);
+
+        var e45 = new LayerNode("1945", LayerRole.EraFolder, Clear);
+        var m45 = new LayerNode("Political Fills & Borders", LayerRole.EraMap, Clear, e45) { Pixels = doc.NewBuffer() };
+        Fill(m45.Pixels, SKRectI.Create(100, 100, 1000, 600), Land1945);
+        var r45 = new LayerNode("scan.ref", LayerRole.Reference, Clear, e45) { Pixels = doc.NewBuffer() };
+        Fill(r45.Pixels, SKRectI.Create(0, 0, 1200, 800), SKColors.Blue);
+        e45.Children.Add(r45);
+        e45.Children.Add(m45);
+
+        var e39 = new LayerNode("1939", LayerRole.EraFolder, Clear) { IsVisible = false };
+        var m39 = new LayerNode("Political Fills & Borders", LayerRole.EraMap, Clear, e39) { Pixels = doc.NewBuffer() };
+        Fill(m39.Pixels, SKRectI.Create(100, 100, 1000, 600), Land1939);
+        Fill(m39.Pixels, SKRectI.Create(600, 100, 10, 600), SKColors.Black);
+        var labels = new LayerNode("Labels", LayerRole.Labels, Clear, e39) { Pixels = doc.NewBuffer(),
+            Labels = [new MapLabel { TextEn = "GERMANY", TextAr = "ألمانيا", X = 350, Y = 400, Group = LabelGroup.States }] };
+        using (var bmp = new SKBitmap(90, 60)) { bmp.Erase(SKColors.Yellow); using var img = SKImage.FromBitmap(bmp);
+            var pic = new FlagPicture(img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+            var flags = new LayerNode("Flags", LayerRole.Flags, Clear, e39) { Pixels = doc.NewBuffer(),
+                PlacedFlags = [new PlacedFlag(pic) { Rect = SKRectI.Create(800, 300, 90, 60), NameEn = "Germany", NameAr = "ألمانيا" }] };
+            e39.Children.Add(flags); }
+        e39.Children.Add(labels);
+        e39.Children.Add(m39);
+
+        doc.Eras.Add(e45);
+        doc.Eras.Add(e39);
+        doc.Layer = m45.Pixels;
+        doc.RebuildStack();
+        return doc;
+    }
+
+    private static SKBitmap Read(string path) => SKBitmap.Decode(path);
+
+    private static int Differ(SKBitmap a, SKBitmap b, SKRectI r)
+    {
+        var n = 0;
+        for (var y = r.Top; y < r.Bottom; y++) for (var x = r.Left; x < r.Right; x++) if (a.GetPixel(x, y) != b.GetPixel(x, y)) n++;
+        return n;
+    }
+
+    public static int Engine()
+    {
+        fails = 0;
+        Check(BatchExport.FileName("1939", false) == "1939_ENG.png" && BatchExport.FileName("1939", true) == "1939_AR.png", "file names 1939_ENG / 1939_AR");
+        Check(BatchExport.FileName("1938: Sudeten?", true) == "1938_ Sudeten__AR.png", $"bad file name characters replaced ({BatchExport.FileName("1938: Sudeten?", true)})");
+        var doc = MakeDoc();
+        var dir = Path.Combine(Path.GetTempPath(), "batch-" + Guid.NewGuid().ToString("N")[..6]);
+        var plan = BatchExport.Plan(doc.Eras, true, true, dir, "Europe");
+        Check(plan.Select(j => Path.GetFileName(j.Path)).SequenceEqual(["1945_ENG.png", "1945_AR.png", "1939_ENG.png", "1939_AR.png"]), "plan: every ticked era in ENG and AR");
+        var twice = BatchExport.Plan([doc.Eras[0], doc.Eras[0]], true, false, dir, "Europe");
+        Check(Path.GetFileName(twice[1].Path) == "1945 (2)_ENG.png", "two eras with the same name never overwrite each other");
+        Check(BatchExport.Plan([null], false, true, dir, "Europe").Single().Path.EndsWith("Europe_AR.png"), "a map without eras uses the map's name");
+
+        var visBefore = doc.AllNodes().Select(n => n.IsVisible).ToList();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        BatchExport.Run(doc, plan, new FlagLook(), null);
+        Console.WriteLine($"     4 pictures of 1200 x 800 in {sw.ElapsedMilliseconds} ms");
+        Check(plan.All(j => File.Exists(j.Path)) && !Directory.GetFiles(dir, "*.part").Any(), "four PNGs written, no .part left");
+        Check(doc.AllNodes().Select(n => n.IsVisible).SequenceEqual(visBefore), "the map's own eye states are untouched");
+
+        using var e45 = Read(plan[0].Path); using var a45 = Read(plan[1].Path);
+        using var e39 = Read(plan[2].Path); using var a39 = Read(plan[3].Path);
+        Check(e45.GetPixel(200, 200) == Land1945, $"1945 picture shows 1945, reference layer left out ({e45.GetPixel(200, 200)})");
+        Check(e45.GetPixel(20, 20) == Sea, "1945 picture: base sea, no blue reference over it");
+        Check(e39.GetPixel(200, 200) == Land1939, $"1939 picture shows 1939 although it is hidden now ({e39.GetPixel(200, 200)})");
+        Check(e39.GetPixel(845, 330) == SKColors.Yellow, "1939 flag drawn");
+        Check(e45.GetPixel(845, 330) == Land1945, "1939 flag not in the 1945 picture");
+        var labelBox = SKRectI.Create(150, 340, 400, 120);
+        Check(Differ(e39, a39, labelBox) > 200, "label differs between 1939_ENG and 1939_AR");
+        Check(Differ(e39, a39, SKRectI.Create(780, 200, 130, 100)) > 50, "flag name differs between ENG and AR");
+        Check(Differ(e45, a45, SKRectI.Create(0, 0, 1200, 800)) == 0, "1945 has no text: ENG and AR pictures are equal");
+        // glow: next to the 1939 border only (the live glow is computed for 1945, shown now, which has none)
+        var nearBorder = e39.GetPixel(614, 400);
+        Check(nearBorder != Land1939, $"1939 picture: glow beside the black border ({nearBorder})");
+        Check(e39.GetPixel(640, 400) == Land1939, "glow fades away from the border");
+        Check(e45.GetPixel(614, 400) == Land1945, "1945 picture: no glow (no border there)");
+
+        // a plain Export PNG never includes reference layers either
+        var one = Path.Combine(dir, "single.png");
+        DocumentIO.ExportPng(doc, one);
+        using (var single = Read(one)) Check(single.GetPixel(20, 20) == Sea && single.GetPixel(200, 200) == Land1945, "Export PNG leaves the reference layer out");
+        Check(doc.Stack.Length > doc.ExportStack().Length, "the screen still shows the reference layer");
+        Directory.Delete(dir, true);
+        return fails;
+    }
+
+    public static int Tool()
+    {
+        fails = 0;
+        var root = Path.Combine(Path.GetTempPath(), "batchvm-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(root);
+        AppSettings.Dir = root;
+        var file = Path.Combine(root, "Europe.midad");
+        DocumentIO.SaveMidad(MakeDoc(), file);
+        var vm = new MainWindowViewModel();
+        void Wait(Task t)
+        {
+            using var cts = new CancellationTokenSource();
+            t.ContinueWith(_ => cts.Cancel());
+            Avalonia.Threading.Dispatcher.UIThread.MainLoop(cts.Token);
+        }
+        Wait(vm.OpenAsync(file));
+        var dlg = vm.NewBatchExport();
+        Check(dlg.Folder == root, $"folder starts at the map's folder ({dlg.Folder})");
+        Check(dlg.Eras.Select(e => e.Name).SequenceEqual(["1945", "1939"]) && dlg.Eras.All(e => e.IsChecked), "every era listed and ticked");
+        Check(dlg.CanExport && dlg.Summary.StartsWith("4 PNGs"), $"summary: {dlg.Summary.Split('\n')[0]}");
+        dlg.NoErasCommand.Execute(null);
+        Check(!dlg.CanExport && dlg.Summary.Contains("era"), "no era ticked: Export is off");
+        dlg.Eras[1].IsChecked = true;
+        dlg.English = false;
+        Check(dlg.CanExport && dlg.Summary.StartsWith("1 PNG: 1939_AR.png"), $"one era, Arabic only: {dlg.Summary.Split('\n')[0]}");
+        dlg.Arabic = false;
+        Check(!dlg.CanExport, "no language ticked: Export is off");
+        dlg.Arabic = true; dlg.English = true;
+        var outDir = Path.Combine(root, "out");
+        dlg.Folder = outDir;
+        var history = vm.Document.History.Done.Count;
+        Wait(vm.BatchExportAsync(dlg));
+        Check(File.Exists(Path.Combine(outDir, "1939_ENG.png")) && File.Exists(Path.Combine(outDir, "1939_AR.png")) && !File.Exists(Path.Combine(outDir, "1945_ENG.png")),
+            "only the ticked era is written, in both languages");
+        Check(vm.StatusMessage.StartsWith("Exported 2 PNGs"), $"status: {vm.StatusMessage}");
+        Check(vm.Document.History.Done.Count == history && vm.IsEnglish, "exporting changes nothing in the map (no history step, language kept)");
+        Check(AppSettings.Load().BatchExportFolder == outDir, "the folder is remembered for next time");
+        var again = vm.NewBatchExport();
+        Check(again.Summary.Contains("1 already") || again.Summary.Contains("2 already"), $"files already there are mentioned: {again.Summary.Replace('\n', ' ')}");
         Directory.Delete(root, true);
         return fails;
     }

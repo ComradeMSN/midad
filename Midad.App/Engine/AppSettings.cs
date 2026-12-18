@@ -12,6 +12,11 @@ public sealed class AppSettings
     public string? WebContact { get; set; }
     /// <summary>The flag library's year box follows the active era ("1990" shows the flags of 1990).</summary>
     public bool FlagYearFollowsEra { get; set; }
+    /// <summary>Where Batch Export wrote its PNGs last time.</summary>
+    public string? BatchExportFolder { get; set; }
+    /// <summary>Batch Export languages ticked last time.</summary>
+    public bool BatchEnglish { get; set; } = true;
+    public bool BatchArabic { get; set; } = true;
 
     public static string Dir { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Midad");
     private static string FilePath => Path.Combine(Dir, "settings.json");
