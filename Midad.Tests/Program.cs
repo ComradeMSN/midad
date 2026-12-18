@@ -10,7 +10,7 @@ using SkiaSharp;
 // Headless checks (no window needed): dotnet run -c Release
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
 var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool()
-    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool();
+    + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -998,6 +998,135 @@ static class UpdateTests
         vm.PointerDown(3500, 3500, false, KeyModifiers.None); vm.PointerUp();
         Check(vm.StatusMessage.Contains("no shown map layer") || e2000.Children.Any(c => c != map && c.Role == LayerRole.EraMap && c.IsVisible), $"no shown map layer: painting is refused ({vm.StatusMessage})");
         Directory.Delete(root, true);
+        return fails;
+    }
+}
+
+/// <summary>Annexing (Bucket, Fill: Annex): the piece takes the nation's colour and the old border between them goes.</summary>
+static class AnnexTests
+{
+    private static int fails;
+    private static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+    private static void Fill(TileBuffer b, SKRectI r, SKColor c) =>
+        b.DrawRegion(r, cv => { using var p = new SKPaint { Color = c, IsAntialias = false }; cv.DrawRect(r.Left, r.Top, r.Width, r.Height, p); });
+
+    public static readonly SKColor Sea = SKColor.Parse("#34587C"), A = SKColor.Parse("#4A6B4E"), B = SKColor.Parse("#D4AF37"),
+        C = SKColor.Parse("#8E5A9B"), E = SKColor.Parse("#C84B3C");
+
+    /// <summary>Sea; land 100..1100 x 100..700 with a 3 px black coast: A left, B middle top, E middle bottom, C right; 9 px black borders.</summary>
+    public static void Draw(TileBuffer m)
+    {
+        Fill(m, SKRectI.Create(0, 0, m.Width, m.Height), Sea);
+        Fill(m, SKRectI.Create(97, 97, 1006, 606), SKColors.Black);
+        Fill(m, SKRectI.Create(100, 100, 400, 600), A);
+        Fill(m, SKRectI.Create(500, 100, 300, 300), B);
+        Fill(m, SKRectI.Create(500, 400, 300, 300), E);
+        Fill(m, SKRectI.Create(800, 100, 300, 600), C);
+        Fill(m, SKRectI.Create(496, 100, 9, 600), SKColors.Black);   // A | B, A | E
+        Fill(m, SKRectI.Create(796, 100, 9, 600), SKColors.Black);   // B | C, E | C
+        Fill(m, SKRectI.Create(500, 396, 300, 9), SKColors.Black);   // B | E
+    }
+
+    public static int Engine()
+    {
+        fails = 0;
+        var m = new TileBuffer(1200, 800);
+        Draw(m);
+        var px = (int x, int y) => PaintEngine.Sample(m, x, y);
+        var piece = FloodFill.Find(m, 650, 250, 0, true, 0, true);
+        var s = new TileEditSession(m);
+        PaintEngine.FillMask(m, piece, A, 1, false, s);
+        var old = Annex.FindOldBorder(m, piece, Annex.Argb(A), 0xFF000000u);
+        PaintEngine.FillMask(m, old, A, 1, false, s);
+        Check(px(650, 250) == A, "the piece takes the nation's colour");
+        Check(px(500, 250) == A && px(496, 250) == A && px(504, 250) == A, "the old A | B border is gone across its whole width");
+        Check(px(500, 120) == A && px(500, 380) == A, "...along its whole length, except at the junctions");
+        Check(px(650, 400) == SKColors.Black && px(650, 397) == SKColors.Black && px(650, 404) == SKColors.Black, "B | E border stays (whole width)");
+        Check(px(800, 250) == SKColors.Black && px(796, 250) == SKColors.Black && px(804, 250) == SKColors.Black, "B | C border stays");
+        Check(px(500, 550) == SKColors.Black, "A | E border stays");
+        Check(px(650, 98) == SKColors.Black && px(500, 98) == SKColors.Black && px(500, 97) == SKColors.Black, "the coast stays, also where the old border met it");
+        Check(px(500, 400) == SKColors.Black, "the A / B / E junction stays");
+        // a slice: a new red border cuts E in two; annex the left part to A, the red stays
+        Fill(m, SKRectI.Create(650, 405, 5, 295), SKColors.Red);
+        var slice = FloodFill.Find(m, 600, 550, 0, true, 0, true);
+        var s2 = new TileEditSession(m);
+        PaintEngine.FillMask(m, slice, A, 1, false, s2);
+        var old2 = Annex.FindOldBorder(m, slice, Annex.Argb(A), 0xFFFF0000u);
+        PaintEngine.FillMask(m, old2, A, 1, false, s2);
+        Check(px(600, 550) == A && px(700, 550) == E, "slice annexed, the rest of E keeps its colour");
+        Check(px(652, 550) == SKColors.Red, "the new red border stays");
+        Check(px(500, 550) == A, "the old A | E border along the slice is gone");
+        Console.WriteLine($"dbg {px(600,400)} {px(600,396)} {px(600,404)} {px(600,395)} {px(600,405)} {px(652,400)} {px(640,400)}");
+        Check(px(600, 400) == A, "the border between the slice and B (annexed to A before) goes too");
+        return fails;
+    }
+
+    public static int Tool()
+    {
+        fails = 0;
+        var vm = new MainWindowViewModel();
+        var layer = vm.Document.Layer;
+        Draw(layer);
+        vm.SelectToolByKey("F");
+        vm.PatternIndex = 2;
+        Check(vm.ShowAnnexOptions, "Annex shows its option for the bucket");
+        vm.SecondaryColor = Avalonia.Media.Color.FromArgb(255, A.Red, A.Green, A.Blue);
+        vm.PrimaryColor = Avalonia.Media.Colors.Black;
+        void Settle()
+        {
+            for (var i = 0; i < 400; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); if (!vm.IsBusy && i > 5) break; }
+        }
+        var steps = vm.Document.History.Done.Count;
+        vm.PointerDown(1000, 300, false, KeyModifiers.None); vm.PointerUp();
+        Settle();
+        Check(PaintEngine.Sample(layer, 1000, 300) == A && PaintEngine.Sample(layer, 800, 300) == SKColors.Black,
+            "C annexed to A, but C never touched A, so its border with B stays");
+        Check(vm.Document.History.Done.Count == steps + 1 && vm.Document.History.Last!.Name == "Annex", "one undo step named Annex");
+        vm.AnnexDissolve = false;
+        Settle();
+        Check(vm.Document.History.Done.Count == steps + 1, "turning the option off redoes it live, still one step");
+        vm.Document.History.Undo();
+        Check(PaintEngine.Sample(layer, 1000, 300) == C, "Ctrl+Z gives C back");
+
+        // Annex brush: A paints a strip into B (from A, across the A | B border); a new 3 px border where it meets B
+        vm.SelectToolByKey("B");
+        vm.PatternIndex = 2;
+        Check(vm.ShowAnnexBrushOptions && vm.ShowAnnexOptions, "Annex brush shows Border and Dissolve");
+        vm.BrushSize = 40;
+        vm.AnnexBorderWidth = 3;
+        vm.AnnexDissolve = true;
+        steps = vm.Document.History.Done.Count;
+        vm.PointerDown(480, 250, false, KeyModifiers.None);
+        vm.PointerDrag(600, 250);
+        vm.PointerUp();
+        var px = (int x, int y) => PaintEngine.Sample(layer, x, y);
+        Check(vm.Document.History.Done.Count == steps + 1 && vm.Document.History.Last!.Name == "Annex", "the stroke is one undo step named Annex");
+        Check(px(560, 250) == A, $"painted land takes A ({px(560, 250)})");
+        Check(px(500, 250) == A && px(497, 250) == A, $"old A | B border under the stroke dissolved ({px(500, 250)})");
+        Check(px(500, 200) == SKColors.Black, "the old border away from the stroke stays");
+        Check(px(619, 250) == SKColors.Black && px(618, 250) == SKColors.Black && px(617, 250) == SKColors.Black && px(616, 250) == A && px(621, 250) == B,
+            $"3 px new border at the end of the paint, inside it ({px(616, 250)} {px(617, 250)} {px(619, 250)} {px(621, 250)})");
+        Check(px(560, 231) == SKColors.Black && px(560, 250) == A, $"new border along the sides too ({px(560, 230)} {px(560, 231)} {px(560, 232)} {px(560, 233)} {px(560, 234)})");
+        // the brush never paints the sea or the coast
+        vm.PointerDown(650, 90, false, KeyModifiers.None); vm.PointerUp();
+        Check(px(650, 80) == Sea && px(650, 98) == SKColors.Black, "sea and coast untouched");
+        // a second stroke over the new border joins the two
+        vm.PointerDown(600, 250, false, KeyModifiers.None); vm.PointerDrag(680, 250); vm.PointerUp();
+        if (Environment.GetEnvironmentVariable("ANNEX_PNG") is { } outDir)
+        {
+            void Save(TileBuffer b, string name)
+            {
+                using var bmp = new SKBitmap(1200, 800);
+                for (var y = 0; y < 800; y++) for (var x = 0; x < 1200; x++) bmp.SetPixel(x, y, PaintEngine.Sample(b, x, y));
+                using var img = SKImage.FromBitmap(bmp);
+                File.WriteAllBytes(Path.Combine(outDir, name), img.Encode(SKEncodedImageFormat.Png, 100).ToArray());
+            }
+            var before = new TileBuffer(1200, 800); Draw(before); Save(before, "annex_before.png");
+            // finish the demo: E's left half by brush, then bucket C
+            vm.BrushSize = 90; vm.PointerDown(480, 560, false, KeyModifiers.None); vm.PointerDrag(620, 520); vm.PointerDrag(640, 640); vm.PointerUp();
+            Save(layer, "annex_after.png");
+        }
+        Check(px(619, 250) == A, $"the first stroke's border goes when the second stroke takes the land beyond ({px(619, 250)})");
         return fails;
     }
 }

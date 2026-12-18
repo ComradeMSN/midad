@@ -26,7 +26,7 @@ public partial class MainWindowViewModel
 
     public bool ShowStripeOptions => ShowPattern && PatternIndex == 1 && SelectedTool.Kind == ToolKind.Bucket;
     public bool ShowBrushDash => ShowPattern && PatternIndex == 1 && SelectedTool.Kind == ToolKind.Brush;
-    partial void OnPatternIndexChanged(int value) { OnPropertyChanged(nameof(ShowStripeOptions)); OnPropertyChanged(nameof(ShowBrushDash)); }
+    partial void OnPatternIndexChanged(int value) { OnPropertyChanged(nameof(ShowStripeOptions)); OnPropertyChanged(nameof(ShowBrushDash)); OnPropertyChanged(nameof(ShowAnnexOptions)); OnPropertyChanged(nameof(ShowAnnexBrushOptions)); }
 
     private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
