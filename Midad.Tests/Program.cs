@@ -169,7 +169,7 @@ static class FlagTests
         // Frame and name (per the user): drawn with the flag, name above it in the chosen language
         var nf = new PlacedFlag(pic) { Rect = SKRectI.Create(1000, 400, 120, 60), NameEn = "Egypt", NameAr = "مصر" };
         var nb = new TileBuffer(4000, 2000);
-        var look = new FlagLook(Frame: 2, Names: true, NameSize: 40, Font: "DejaVu Sans");
+        var look = new FlagLook(Frame: 3.4, Names: true, Font: "DejaVu Sans", FontAr: "DejaVu Sans");
         FlagRender.Render(nb, nf, look);
         Check(Px(nb, 998, 450).Alpha == 255 && Px(nb, 998, 450).Red == 0 && Px(nb, 1121, 401).Red == 0 && Px(nb, 1121, 401).Alpha == 255, "2 px black frame around the flag");
         Check(Px(nb, 1001, 401).Red > 240, "the picture is inside the frame");
@@ -180,6 +180,32 @@ static class FlagTests
         var inkEn = Ink(nb, above);
         Check(inkEn > 50, $"English name drawn above the flag ({inkEn} px of ink)");
         Check(Ink(nb, SKRectI.Create(980, 300, 160, nbox.Top - 300)) == 0, "nothing above the name");
+        int white = 0, black = 0;
+        for (var y = nbox.Top; y < 398; y++) for (var x = 980; x < 1140; x++) { var c = Px(nb, x, y); if (c.Alpha == 255 && c.Red > 240) white++; if (c.Alpha == 255 && c.Red < 15) black++; }
+        Check(white > 30 && black > 30, $"name is white with a black outline ({white} white, {black} black)");
+        Check(FlagLook.Default.FrameFor(120) == 6 && FlagLook.Default.FrameFor(10) == 1 && (FlagLook.Default with { Frame = 0 }).FrameFor(120) == 0, "default frame: 6 px on a 120 px flag, at least 1 px, 0 = none");
+        var spec = new PlacedFlag(pic) { Rect = SKRectI.Create(1000, 1000, 180, 120), NameEn = "Egypt" };
+        if (Environment.GetEnvironmentVariable("MIDAD_PREVIEW") is { } prev)
+        {
+            var pb = new TileBuffer(1536, 1536);
+            var pb3 = new TileBuffer(1536, 1536);
+            FlagRender.Render(pb, new PlacedFlag(pic) { Rect = SKRectI.Create(700, 300, 180, 120), NameEn = "Bosnia and Herzegovina" }, FlagLook.Default with { Font = "DejaVu Serif" });
+            FlagRender.Render(pb3, new PlacedFlag(pic) { Rect = SKRectI.Create(200, 300, 180, 120), NameEn = "Egypt" }, FlagLook.Default with { Font = "DejaVu Serif" });
+            var pb2 = new TileBuffer(1536, 1536);
+            FlagRender.Render(pb2, new PlacedFlag(pic) { Rect = SKRectI.Create(200, 300, 180, 120), NameEn = "Egypt", NameAr = "مصر" }, FlagLook.Default with { Arabic = true, FontAr = "DejaVu Sans" });
+            using var outBmp = new SKBitmap(1100, 760);
+            using (var oc = new SKCanvas(outBmp))
+            {
+                oc.Clear(new SKColor(0xAB, 0xA1, 0x94));
+                foreach (var b in new[] { pb, pb3, pb2 })
+                    for (var ty = 0; ty < 1; ty++) for (var tx = 0; tx < 3; tx++)
+                        if (b.GetImage(tx, ty) is { } im) oc.DrawImage(im, tx * 512, b == pb2 ? 240 : 0);
+            }
+            using var fs = File.Create(prev);
+            outBmp.Encode(fs, SKEncodedImageFormat.Png, 100);
+        }
+        var sbox = FlagRender.Bounds(spec, FlagLook.Default with { Font = "DejaVu Sans" });
+        Check(sbox.Top >= 1000 - 6 - 58 - 3 && sbox.Top <= 1000 - 6 - 40 && sbox.Left == 994 && sbox.Bottom == 1126, $"old flag maker layout: name in a 58 px band over a 6 px frame ({sbox})");
         FlagRender.Render(nb, nf, look with { Arabic = true });
         var inkAr = Ink(nb, above);
         Check(inkAr > 50 && inkAr != inkEn, $"Arabic name drawn instead ({inkAr} px)");
@@ -205,7 +231,9 @@ static class FlagTests
         AppSettings.Dir = root;
         var vm = new MainWindowViewModel();
         vm.SetLibraryFolder(Path.Combine(root, "flags"));
+        Check(vm.ColorsExpanded, "colours open with the brush");
         vm.SelectToolByKey("G");
+        Check(!vm.ColorsExpanded, "colours fold away with the Flag tool");
         vm.ShowFlags();
         Check(vm.FlagCards.Count == 1, $"library shows the flag ({vm.FlagCards.Count})");
         vm.PointerDown(1000, 1000, false, KeyModifiers.None);
@@ -257,6 +285,7 @@ static class FlagTests
         // brush refused on a flag layer
         vm.SelectedLayer = n2;
         vm.SelectToolByKey("B");
+        Check(vm.ColorsExpanded, "colours come back after the Flag tool");
         vm.PointerDown(3000, 3000, false, KeyModifiers.None); vm.PointerUp();
         Check(vm.StatusMessage.Contains("placed flag"), $"painting a flag layer is refused: {vm.StatusMessage}");
         Check(vm.Overlay?.Frame == null, "handles hidden with another tool");
@@ -275,11 +304,11 @@ static class FlagTests
         Check(vm.Document.History.Done.Count == lc + 1, "dropping outside the map places nothing");
         // look: frame, names; undoable
         vm.FlagFrame = 3;
-        Check(vm.Document.Settings.FlagFrame == 3 && vm.Document.History.Last!.Name == "Flag Frame", "frame width is an undo step saved in the map");
+        Check(vm.Document.Settings.FlagFramePct == 3 && vm.Document.History.Last!.Name == "Flag Frame", "frame width is an undo step saved in the map");
         vm.FlagFrame = 4;
         var fc2 = vm.Document.History.Done.Count;
         vm.UndoCommand.Execute(null);
-        Check(vm.FlagFrame == 1 && vm.Document.History.Done.Count == fc2 - 1, "quick frame clicks are one step; undo restores 1 px");
+        Check(vm.FlagFrame == 5 && vm.Document.History.Done.Count == fc2 - 1, "quick frame clicks are one step; undo restores 5 %");
         vm.FlagNames = false;
         Check(vm.Document.Settings.FlagNames == false, "names can be switched off");
         vm.UndoCommand.Execute(null);

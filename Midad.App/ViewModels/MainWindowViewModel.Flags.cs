@@ -124,6 +124,15 @@ public partial class MainWindowViewModel
     [ObservableProperty] private bool _colorsExpanded = true;
     public double FlagListHeight => ColorsExpanded ? 380 : 640;
 
+    private bool _colorsBeforeFlags = true;
+
+    /// <summary>Per the user: Colors fold away when the Flag tool is chosen (the library gets the room) and come back after.</summary>
+    private void FoldColorsForFlags(ToolKind? from, ToolKind to)
+    {
+        if (to == ToolKind.Flag && from != ToolKind.Flag) { _colorsBeforeFlags = ColorsExpanded; ColorsExpanded = false; }
+        else if (from == ToolKind.Flag && to != ToolKind.Flag) ColorsExpanded = _colorsBeforeFlags;
+    }
+
     partial void OnColorsExpandedChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowColorSliders));

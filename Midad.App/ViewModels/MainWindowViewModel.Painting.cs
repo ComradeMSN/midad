@@ -47,6 +47,7 @@ public partial class MainWindowViewModel : ICanvasToolHost
         RememberPreviousTool(oldValue);
         OnFlagSelectionChanged();
         OnLabelToolChanged();
+        FoldColorsForFlags(oldValue?.Kind, newValue.Kind);
     }
 
     private static SKColor ToSk(Color c) => new(c.R, c.G, c.B, c.A);

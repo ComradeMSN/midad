@@ -25,7 +25,7 @@ public partial class MainWindowViewModel
     [ObservableProperty] private bool _fontBold = true;
     [ObservableProperty] private bool _fontItalic;
     [ObservableProperty] private double _letterSpacing = 6;
-    [ObservableProperty] private bool _textOutline;
+    [ObservableProperty] private bool _textOutline = true;
     [ObservableProperty] private double _outlineWidth = 3;
     [ObservableProperty] private bool _textShadow;
     [ObservableProperty] private Color _labelColor = Colors.Black;

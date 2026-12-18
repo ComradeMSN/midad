@@ -11,17 +11,17 @@ namespace Midad.ViewModels;
 /// </summary>
 public partial class MainWindowViewModel
 {
-    /// <summary>Frame around every flag of the map, in pixels (0 = none).</summary>
-    [ObservableProperty] private double _flagFrame = 1;
+    /// <summary>Frame around every flag of the map, % of the flag's height (0 = none).</summary>
+    [ObservableProperty] private double _flagFrame = 5;
     /// <summary>Names above the flags.</summary>
     [ObservableProperty] private bool _flagNames = true;
-    /// <summary>Name height, % of the flag's height.</summary>
-    [ObservableProperty] private double _flagNameSize = 40;
+    /// <summary>Name size, % of the band above the flag.</summary>
+    [ObservableProperty] private double _flagNameSize = 80;
 
     private bool _loadingFlagLook;
 
     public FlagLook CurrentFlagLook => new(
-        Frame: Math.Clamp((int)Math.Round(FlagFrame), 0, 20),
+        Frame: Math.Clamp(FlagFrame, 0, 50),
         Names: FlagNames,
         NameSize: Math.Clamp(FlagNameSize, 5, 200),
         Arabic: IsArabic);
@@ -30,9 +30,9 @@ public partial class MainWindowViewModel
     {
         var s = Document.Settings;
         _loadingFlagLook = true;
-        FlagFrame = s.FlagFrame ?? 1;
+        FlagFrame = s.FlagFramePct ?? 5;
         FlagNames = s.FlagNames ?? true;
-        FlagNameSize = s.FlagNameSize ?? 40;
+        FlagNameSize = s.FlagTextPct ?? 80;
         _loadingFlagLook = false;
         var look = CurrentFlagLook;
         _lookNow = new LookState(look.Frame, look.Names, look.NameSize);
@@ -60,7 +60,7 @@ public partial class MainWindowViewModel
     partial void OnFlagNamesChanged(bool value) => LookChanged(value ? "Show Flag Names" : "Hide Flag Names");
     partial void OnFlagNameSizeChanged(double value) => LookChanged("Flag Name Size");
 
-    private sealed record LookState(int? Frame, bool? Names, double? Size);
+    private sealed record LookState(double? Frame, bool? Names, double? Size);
 
     private sealed class FlagLookCommand(string name, LookState before, LookState after, Action<LookState> apply) : IUndoCommand
     {
@@ -72,7 +72,7 @@ public partial class MainWindowViewModel
         public void Redo() => apply(After);
     }
 
-    private LookState _lookNow = new(1, true, 40);
+    private LookState _lookNow = new(5, true, 80);
 
     /// <summary>A change of the flag look: one undo step (repeated clicks within 1.5 s join it); every flag is redrawn.</summary>
     private void LookChanged(string name)
@@ -94,9 +94,9 @@ public partial class MainWindowViewModel
     private void ApplyLookState(LookState s, bool fromUndo)
     {
         _lookNow = s;
-        Document.Settings.FlagFrame = s.Frame;
+        Document.Settings.FlagFramePct = s.Frame;
         Document.Settings.FlagNames = s.Names;
-        Document.Settings.FlagNameSize = s.Size;
+        Document.Settings.FlagTextPct = s.Size;
         if (fromUndo) LoadFlagLook();
         RenderAllFlags();
     }

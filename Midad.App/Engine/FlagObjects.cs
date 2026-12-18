@@ -138,14 +138,24 @@ public sealed class PlacedFlag(FlagPicture picture)
 }
 
 /// <summary>
-/// How every flag of a map is drawn (per the user: a thin frame and the name above the flag, in the language
-/// chosen with ENG | AR). Never a shadow.
+/// How every flag of a map is drawn (per the user, the style of the flag maker they used before): a black frame
+/// of <see cref="Frame"/> % of the flag's height (5 % = 6 px on a 120 px flag), and the name centred in a band
+/// above it (band = 48 % of the flag height, text = <see cref="NameSize"/> % of the band, shrunk to fit its
+/// padding), white with a black outline drawn behind it. English in bold Times New Roman, Arabic in bold
+/// Calibri (ENG | AR). Never a shadow.
 /// </summary>
-public sealed record FlagLook(int Frame = 1, bool Names = true, double NameSize = 40, bool Arabic = false, string Font = "Segoe UI")
+public sealed record FlagLook(double Frame = 5, bool Names = true, double NameSize = 80, bool Arabic = false,
+    string Font = "Times New Roman", string FontAr = "Calibri")
 {
     public static readonly SKColor FrameColor = SKColors.Black;
-    public static readonly SKColor NameColor = SKColors.Black;
+    public static readonly SKColor NameColor = SKColors.White;
+    public static readonly SKColor OutlineColor = SKColors.Black;
+    /// <summary>Height of the name band, as a share of the flag height (58 px over a 120 px flag).</summary>
+    public const double BandShare = 58.0 / 120.0;
     public static FlagLook Default { get; } = new();
+
+    /// <summary>Frame thickness in whole pixels for a flag of this height (at least 1 px when the frame is on).</summary>
+    public int FrameFor(int flagHeight) => Frame <= 0 ? 0 : Math.Max(1, (int)Math.Round(flagHeight * Frame / 100.0));
 }
 
 public static class FlagRender
@@ -156,30 +166,38 @@ public static class FlagRender
     public static string NameOf(PlacedFlag f, FlagLook look) =>
         (look.Arabic && f.NameAr.Trim().Length > 0 ? f.NameAr : f.NameEn).Trim();
 
-    /// <summary>The name shaped and placed: its blob origin (baseline start) and the box it covers.</summary>
-    private static (ShapedText Text, SKPoint Origin, SKRect Box)? Name(PlacedFlag f, FlagLook look)
+    /// <summary>The name shaped and placed: its blob origin (baseline start), outline width and the box it covers.</summary>
+    private static (ShapedText Text, SKPoint Origin, float Stroke, SKRect Box)? Name(PlacedFlag f, FlagLook look)
     {
         if (!look.Names) return null;
         var text = NameOf(f, look);
         if (text.Length == 0) return null;
         var r = f.Rect;
-        var size = (float)Math.Max(6, r.Height * look.NameSize / 100.0);
-        var tf = TextShaper.Typeface(look.Font, bold: true, italic: false, arabic: TextShaper.HasArabic(text));
+        var b = look.FrameFor(r.Height);
+        var band = (float)Math.Max(4, r.Height * FlagLook.BandShare);
+        var padY = Math.Max(2f, band * 0.05f);
+        // like the old flag maker: band x 80 %, shrunk until one line (x 1.2) fits the band; above 80 % both grow
+        var size = (float)Math.Max(4, Math.Min(band * look.NameSize / 100.0, (band - 2 * padY) / 1.2 * Math.Max(1, look.NameSize / 80.0)));
+        var arabic = TextShaper.HasArabic(text);
+        var tf = TextShaper.Typeface(arabic ? look.FontAr : look.Font, bold: true, italic: false, arabic: arabic);
         var shaped = TextShaper.Shape(text, tf, size);
         if (shaped.IsEmpty) return null;
         var m = shaped.Font.Metrics;
-        var gap = Math.Max(1f, r.Height * 0.08f);
-        var baseline = r.Top - look.Frame - gap - m.Descent;
+        var stroke = Math.Max(2f, size * 0.15f);
+        var centreY = r.Top - b - band / 2f;
+        var baseline = centreY - (m.Ascent + m.Descent) / 2f;
         var x = r.Left + r.Width / 2f - shaped.Width / 2f;
-        var box = new SKRect(x - 2, baseline + m.Ascent - 2, x + shaped.Width + 2, baseline + m.Descent + 2);
-        return (shaped, new SKPoint(x, baseline), box);
+        var box = new SKRect(x, baseline + m.Ascent, x + shaped.Width, baseline + m.Descent);
+        box.Inflate(stroke / 2 + 2, stroke / 2 + 2);
+        return (shaped, new SKPoint(x, baseline), stroke, box);
     }
 
     /// <summary>Everything the flag draws (picture, frame, name), in whole map pixels.</summary>
     public static SKRectI Bounds(PlacedFlag f, FlagLook look)
     {
         var r = f.Rect;
-        var b = new SKRect(r.Left - look.Frame, r.Top - look.Frame, r.Right + look.Frame, r.Bottom + look.Frame);
+        var fr = look.FrameFor(r.Height);
+        var b = new SKRect(r.Left - fr, r.Top - fr, r.Right + fr, r.Bottom + fr);
         if (Name(f, look) is { } n) b.Union(n.Box);
         return SKRectI.Ceiling(b);
     }
@@ -208,6 +226,9 @@ public static class FlagRender
         using var blob = name?.Text.ToBlob();
         using var framePaint = new SKPaint { Color = FlagLook.FrameColor, IsAntialias = false, Style = SKPaintStyle.Fill };
         using var textPaint = new SKPaint { Color = FlagLook.NameColor, IsAntialias = true };
+        using var strokePaint = new SKPaint { Color = FlagLook.OutlineColor, IsAntialias = true, Style = SKPaintStyle.Stroke,
+            StrokeWidth = name?.Stroke ?? 2, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
+        var fr = look.FrameFor(r.Height);
         using var tile = new SKBitmap(new SKImageInfo(T, T, SKColorType.Bgra8888, SKAlphaType.Premul));
         foreach (var (tx, ty) in wanted)
         {
@@ -215,10 +236,15 @@ public static class FlagRender
             using (var c = new SKCanvas(tile))
             {
                 c.Translate(-tx * T, -ty * T);
-                if (look.Frame > 0)
-                    c.DrawRect(new SKRect(r.Left - look.Frame, r.Top - look.Frame, r.Right + look.Frame, r.Bottom + look.Frame), framePaint);
+                if (fr > 0)
+                    c.DrawRect(new SKRect(r.Left - fr, r.Top - fr, r.Right + fr, r.Bottom + fr), framePaint);
                 c.DrawBitmap(scaled, r.Left, r.Top);
-                if (blob != null) c.DrawText(blob, name!.Value.Origin.X, name.Value.Origin.Y, textPaint);
+                if (blob != null)
+                {
+                    // outline first, then the white letters over it (only the outer half of the stroke shows)
+                    c.DrawText(blob, name!.Value.Origin.X, name.Value.Origin.Y, strokePaint);
+                    c.DrawText(blob, name.Value.Origin.X, name.Value.Origin.Y, textPaint);
+                }
             }
             buf.RestoreTile(tx, ty, tile.GetPixelSpan().ToArray());
         }

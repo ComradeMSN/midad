@@ -15,7 +15,8 @@ public sealed record LabelStyle
     public double Spacing { get; init; }
     /// <summary>Text colour, #AARRGGBB.</summary>
     public string Color { get; init; } = "#FF000000";
-    public bool Outline { get; init; }
+    /// <summary>Outline on by default (per the user).</summary>
+    public bool Outline { get; init; } = true;
     public double OutlineWidth { get; init; } = 3;
     public string OutlineColor { get; init; } = "#FFFFFFFF";
     public bool Shadow { get; init; }
@@ -26,7 +27,7 @@ public sealed record LabelStyle
         LabelGroup.States => new LabelStyle { Size = 40, Bold = true, Spacing = 6, Color = "#FF1E1E1E" },
         LabelGroup.Regions => new LabelStyle { Size = 24, Italic = true, Spacing = 3, Color = "#FF3A3A3A" },
         LabelGroup.Cities => new LabelStyle { Size = 18, Color = "#FF000000" },
-        LabelGroup.Seas => new LabelStyle { Size = 28, Italic = true, Spacing = 5, Color = "#FFC9D6E3" },
+        LabelGroup.Seas => new LabelStyle { Size = 28, Italic = true, Spacing = 5, Color = "#FFC9D6E3", OutlineWidth = 2, OutlineColor = "#FF1F3650" },
         // per the spec: "1945" bold italic with an outline and a drop shadow
         _ => new LabelStyle { Size = 96, Bold = true, Italic = true, Color = "#FFFFFFFF", Outline = true, OutlineWidth = 4, OutlineColor = "#FF000000", Shadow = true },
     };
