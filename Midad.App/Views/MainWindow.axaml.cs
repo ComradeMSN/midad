@@ -73,6 +73,8 @@ public partial class MainWindow : Window
             if (x is TextBox t) { box = t; break; }
         if (box == null || box.AcceptsReturn) return;
         e.Handled = true;
+        // naming countries: the name box stays for the next country (per the user)
+        if (Vm is { IsNaming: true } && box.Name is "LabelEnBox" or "LabelArBox") return;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (box.IsFocused || box.IsKeyboardFocusWithin) MapCanvas.Focus();
@@ -561,8 +563,19 @@ public partial class MainWindow : Window
         if (e.Key is not (Key.Enter or Key.Escape) || Vm is not { } vm) return;
         if (e.Key == Key.Escape && vm.IsNaming) vm.StopNaming();
         else vm.EnterPressed();
-        MapCanvas.Focus();
         e.Handled = true;
+        if (vm.IsNaming && vm.HasSelectedLabel)
+        {
+            // the next country's name goes straight in: the name box of the language shown, its text selected (after the bar has updated)
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                var box = this.FindControl<TextBox>(vm.IsArabic ? "LabelArBox" : "LabelEnBox");
+                box?.Focus();
+                box?.SelectAll();
+            }, Avalonia.Threading.DispatcherPriority.Background);
+            return;
+        }
+        MapCanvas.Focus();
     }
 
     private void FocusLabelBox(bool arabic) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>

@@ -11,7 +11,7 @@ using SkiaSharp;
 AppBuilder.Configure<Midad.App>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
 var fails = FlagTests.Engine() + FlagTests.Tool() + LabelTests.Engine() + LabelTests.Tool() + NationTests.Engine() + NationTests.Tool()
     + BatchTests.Engine() + BatchTests.Tool() + UpdateTests.Tool() + AnnexTests.Engine() + AnnexTests.Tool() + AnnexTests.Whole()
-    + StateLabelTests.Engine() + StateLabelTests.Tool() + StateLabelTests.Queue();
+    + StateLabelTests.Engine() + StateLabelTests.Tool() + StateLabelTests.Queue() + StateLabelTests.Water();
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
 
@@ -1657,6 +1657,106 @@ static class StateLabelTests
         Check(vm.IsNaming && vm.NamingText == "Country 1 of 2", $"naming again asks only the unnamed ones ({vm.NamingText})");
         vm.SelectToolByKey("B");
         Check(!vm.IsNaming, "choosing another tool stops it");
+        return fails;
+    }
+
+    public static readonly SKColor Denmark = SKColor.Parse("#C8102E"), Germany = SKColor.Parse("#7A7A7A"), Poland = SKColor.Parse("#D9A0A8"),
+        Lake = SKColor.Parse("#496E85"), Line = SKColor.Parse("#7B343D");
+
+    /// <summary>1800 x 900: Denmark in two big pieces 70 px of sea apart with a small island between, plus a small piece far out; Germany and East Prussia with Poland between
+    /// them; five lakes inside Germany; a 3 px coloured line across Poland and Germany.</summary>
+    public static void DrawWater(TileBuffer m)
+    {
+        m.DrawRegion(SKRectI.Create(0, 0, m.Width, m.Height), cv =>
+        {
+            cv.Clear(Sea);
+            using var p = new SKPaint { IsAntialias = false };
+            using var border = new SKPaint { IsAntialias = false, Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
+            void Box(SKRect r, SKColor c) { p.Color = c; cv.DrawRect(r, p); cv.DrawRect(r, border); }
+            Box(new SKRect(150, 150, 450, 450), Denmark);
+            Box(new SKRect(520, 240, 640, 360), Denmark);
+            Box(new SKRect(478, 290, 498, 310), Denmark); // Funen: a small island in the strait
+            Box(new SKRect(150, 560, 210, 610), Denmark); // a small piece far out at sea
+            Box(new SKRect(850, 250, 1300, 600), Germany);
+            Box(new SKRect(1300, 250, 1420, 600), Poland);
+            Box(new SKRect(1420, 300, 1600, 480), Germany);
+            p.Color = Lake;
+            foreach (var (x, y) in new[] { (900, 300), (1000, 520), (1150, 300), (1200, 500), (950, 420) }) cv.DrawRect(SKRect.Create(x, y, 30, 22), p);
+            p.Color = Line;
+            cv.DrawRect(new SKRect(860, 380, 1410, 383), p);
+        });
+    }
+
+    public static int Water()
+    {
+        fails = 0;
+        var m = new TileBuffer(1800, 900);
+        DrawWater(m);
+        RenderLayer[] layers = [new RenderLayer(m, 255, SKBlendMode.SrcOver)];
+        SKColor[] cols = [Denmark, Germany, Poland, Lake, Line];
+        var masks = StateLabels.ColorMasks(layers, 1800, 900, SKColors.Transparent, cols);
+        var land = SelectionMask.Combine(SelectionMask.Combine(masks[0], masks[1], SelectionMode.Add), masks[2], SelectionMode.Add);
+        Func<int, int, bool> OtherThan(int i) => (x, y) => land.Get(x, y) && !masks[i].Get(x, y);
+        var dkAll = StateLabels.Components(masks[0], 2);
+        var dk = StateLabels.Significant(dkAll, 0.15);
+        var dkGroups = StateLabels.JoinAcrossWater(dk, OtherThan(0), dkAll);
+        Check(dk.Count == 2 && dkGroups.Count == 1 && dkGroups[0].Bridge >= 20, $"Denmark's two pieces, 70 px of sea apart with an island between, get one label ({dk.Count} pieces, {dkGroups.Count} groups, bridge {dkGroups.FirstOrDefault()?.Bridge})");
+        var style = LabelStyle.DefaultFor(LabelGroup.States);
+        var g = dkGroups[0];
+        var fit = StateLabels.Fit(g.Region, LabelRender.TextWidth("DENMARK", style), (float)style.Size, g.Options(new FitOptions(), OtherThan(0)));
+        var alone = StateLabels.Fit(dk[0], LabelRender.TextWidth("DENMARK", style), (float)style.Size);
+        Check(fit != null && Math.Min(fit.Curve[0], fit.Curve[4]) < 450 && Math.Max(fit.Curve[0], fit.Curve[4]) > 520,
+            $"...spanning the strait ({(fit == null ? "none" : $"{fit.Curve[0]:F0} to {fit.Curve[4]:F0}")})");
+        Check(fit != null && alone != null && fit.FontPx > alone.FontPx, $"...larger than on Jutland alone ({fit?.FontPx:F0} vs {alone?.FontPx:F0} px)");
+        var de = StateLabels.Significant(StateLabels.Components(masks[1], 2), 0.15);
+        Check(de.Count >= 2 && StateLabels.JoinAcrossWater(de, OtherThan(1)).Count == de.Count, "Germany and East Prussia (Poland between) stay apart");
+        Check(!dkGroups[0].Region.Contains(170, 590), "...but not the small piece far out at sea");
+        var noIsland = StateLabels.JoinAcrossWater(dk, OtherThan(0));
+        Check(noIsland.Count == 2, "without the island to step on, 70 px is too far");
+        Check(StateLabels.Components(masks[4], 2)[0].Thickness < 6 && dk[0].Thickness > 50, "a coloured line is thin, a country is not");
+
+        // the naming run: no lake, no line; Denmark is one country across the water
+        var root = Path.Combine(Path.GetTempPath(), "water-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(root);
+        AppSettings.Dir = root;
+        var doc = new CanvasDocument(1800, 900) { Background = SKColors.White };
+        var era = new LayerNode("1939", LayerRole.EraFolder, Avalonia.Media.Colors.Transparent);
+        var map = new LayerNode("Political", LayerRole.EraMap, Avalonia.Media.Colors.Transparent, era) { Pixels = doc.NewBuffer() };
+        DrawWater(map.Pixels);
+        era.Children.Add(map);
+        doc.Eras.Add(era);
+        doc.Layer = map.Pixels;
+        doc.RebuildStack();
+        var file = Path.Combine(root, "w.midad");
+        DocumentIO.SaveMidad(doc, file);
+        var vm = new MainWindowViewModel();
+        void Wait(Task t) { using var cts = new CancellationTokenSource(); t.ContinueWith(_ => cts.Cancel()); Avalonia.Threading.Dispatcher.UIThread.MainLoop(cts.Token); }
+        Wait(vm.OpenAsync(file));
+        Wait(vm.NameCountriesCommand.ExecuteAsync(null));
+        Check(vm.IsNaming && vm.NamingText == "Country 1 of 3", $"3 countries queued: Germany, Denmark, Poland; no lake, no line ({vm.NamingText})");
+        Check(!vm.ShowFont && !vm.ShowTextPath && !vm.ShowLabelExtras && vm.HasSelectedLabel, "naming shows only the name boxes, Skip and Stop");
+        vm.NamingFullBar = true;
+        Check(vm.ShowFont && vm.ShowOutline && vm.ShowLabelExtras, "Full bar brings every option back");
+        vm.NamingFullBar = false;
+        vm.LabelTextEn = "Germany";
+        vm.EnterPressed();
+        var dl = vm.SelectedLabel;
+        Check(dl != null && Math.Min(dl.Curve![0], dl.Curve[4]) < 450 && Math.Max(dl.Curve[0], dl.Curve[4]) > 520, $"Denmark's label spans both pieces ({dl?.Curve?[0]:F0} to {dl?.Curve?[4]:F0})");
+        // stretching a label by its end handle makes its text bigger
+        vm.LabelTextEn = "Denmark";
+        var l = vm.SelectedLabel!;
+        var (ex, ey) = l.Curve![4] > l.Curve[0] ? (l.Curve[4], l.Curve[5]) : (l.Curve[0], l.Curve[1]);
+        var scale0 = l.Scale;
+        vm.PointerDown(ex, ey, false, KeyModifiers.None);
+        vm.PointerDrag(ex + 120, ey);
+        vm.PointerUp();
+        Check(l.Scale > scale0 * 1.1, $"dragging a handle further out grows the text ({scale0:F0} to {l.Scale:F0} %)");
+        vm.EnterPressed();
+        Check(vm.NamingText == "Country 3 of 3", "Poland is next");
+        vm.NotACountryCommand.Execute(null);
+        Check(!vm.IsNaming && vm.Document.Settings.NotCountries?.Contains("#D9A0A8") == true, "Not a country remembers the colour and moves on (the run ends)");
+        Wait(vm.NameCountriesCommand.ExecuteAsync(null));
+        Check(!vm.IsNaming, "...and it is never asked again");
         return fails;
     }
 }

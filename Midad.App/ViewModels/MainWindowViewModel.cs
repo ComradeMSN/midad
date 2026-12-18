@@ -85,7 +85,7 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     private static readonly string[] AllOptionNames = ToolOptions.Values.SelectMany(x => x).Distinct().ToArray();
-    private bool Has(string opt) => ToolOptions[SelectedTool.Kind].Contains(opt);
+    private bool Has(string opt) => ToolOptions[SelectedTool.Kind].Contains(opt) && !(NamingMinimal && SelectedTool.Kind == ToolKind.Text);
 
     public bool ShowSize => Has("Size");
     public bool ShowShape => Has("Shape");

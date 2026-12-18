@@ -25,6 +25,51 @@ public sealed class Region
         return false;
     }
 
+    /// <summary>
+    /// Mean thickness of the piece, 2 x area / outline length (a line t px wide gives about t, a country hundreds):
+    /// lines, rivers and coloured borders are thin, countries are not.
+    /// </summary>
+    public double Thickness
+    {
+        get
+        {
+            if (Area == 0) return 0;
+            long edge = 0;
+            // rows as index ranges (runs are sorted by row)
+            var rows = new List<(int Y, int Start, int End)>();
+            for (var i = 0; i < Runs.Count;)
+            {
+                var j = i;
+                while (j < Runs.Count && Runs[j].Y == Runs[i].Y) j++;
+                rows.Add((Runs[i].Y, i, j));
+                i = j;
+            }
+            long Overlap((int Y, int Start, int End) a, (int Y, int Start, int End) b)
+            {
+                long o = 0;
+                int i = a.Start, j = b.Start;
+                while (i < a.End && j < b.End)
+                {
+                    var lo = Math.Max(Runs[i].X0, Runs[j].X0);
+                    var hi = Math.Min(Runs[i].X1, Runs[j].X1);
+                    if (hi > lo) o += hi - lo;
+                    if (Runs[i].X1 < Runs[j].X1) i++; else j++;
+                }
+                return o;
+            }
+            for (var r = 0; r < rows.Count; r++)
+            {
+                long len = 0;
+                for (var i = rows[r].Start; i < rows[r].End; i++) len += Runs[i].X1 - Runs[i].X0;
+                edge += 2L * (rows[r].End - rows[r].Start);
+                var up = r > 0 && rows[r - 1].Y == rows[r].Y - 1 ? Overlap(rows[r], rows[r - 1]) : 0;
+                var down = r + 1 < rows.Count && rows[r + 1].Y == rows[r].Y + 1 ? Overlap(rows[r], rows[r + 1]) : 0;
+                edge += 2 * len - up - down;
+            }
+            return edge == 0 ? Area : 2.0 * Area / edge;
+        }
+    }
+
     /// <summary>Squared distance from (x, y) to the nearest pixel of this piece (0 inside).</summary>
     public double DistanceSq(double x, double y)
     {
@@ -59,6 +104,19 @@ public sealed record FitOptions
     public double MaxBend { get; init; } = 0.16;
     /// <summary>Gaps in the land up to this many pixels (rivers, province lines) are filled before fitting.</summary>
     public int Bridge { get; init; } = StateLabels.DefaultBridge;
+    /// <summary>Map pixels the gap filling must never cover (another country's land): labels cross water, not neighbours.</summary>
+    public Func<int, int, bool>? Barrier { get; init; }
+}
+
+/// <summary>
+/// Pieces of one country that get one label: a single piece, or pieces facing each other across water only
+/// (Denmark, the UK, Norway, island states), merged into <see cref="Region"/>; <see cref="Bridge"/> = the gap the
+/// fitter fills between them (water may be under the label).
+/// </summary>
+public sealed record PieceGroup(Region Region, int Bridge)
+{
+    public FitOptions Options(FitOptions o, Func<int, int, bool>? barrier) =>
+        Bridge > o.Bridge ? o with { Bridge = Bridge, Barrier = barrier } : o;
 }
 
 /// <summary>
@@ -306,6 +364,123 @@ public static class StateLabels
         return byRoot.Values.OrderByDescending(r => r.Area).ToList();
     }
 
+    /// <summary>One piece made of several (runs sorted by row, then by x).</summary>
+    public static Region Merge(IEnumerable<Region> pieces)
+    {
+        var list = pieces.ToList();
+        if (list.Count == 1) return list[0];
+        var r = new Region();
+        r.Runs.AddRange(list.SelectMany(p => p.Runs).OrderBy(q => q.Y).ThenBy(q => q.X0));
+        r.Area = list.Sum(p => p.Area);
+        var b = list[0].Box;
+        foreach (var p in list.Skip(1)) b = SKRectI.Union(b, p.Box);
+        r.Box = b;
+        return r;
+    }
+
+    /// <summary>
+    /// Groups a country's significant pieces (largest first) that face each other across water only (per the user:
+    /// Denmark, the UK, Norway, island states). Two pieces join when the water between them is narrow: each hop at
+    /// most half the size (square root of the area) of the country's smallest significant piece, where its own small
+    /// islands (<paramref name="stones"/>, e.g. Funen between Jutland and Zealand) can be stepped on, and no straight hop
+    /// touches another country's land (<paramref name="otherLand"/>). Germany and East Prussia (a country between)
+    /// stay apart, and so does an exclave far out at sea. Stones on a joined chain are part of the group. Largest group first.
+    /// </summary>
+    public static List<PieceGroup> JoinAcrossWater(IReadOnlyList<Region> pieces, Func<int, int, bool> otherLand, IReadOnlyList<Region>? stones = null)
+    {
+        if (pieces.Count == 0) return [];
+        if (pieces.Count == 1) return [new PieceGroup(pieces[0], 0)];
+        var sig = pieces.Take(16).ToList();
+        var limit = Math.Max(8, 0.5 * Math.Sqrt(sig.Min(p => p.Area)));
+        var nodes = new List<Region>(sig);
+        if (stones != null)
+        {
+            // islands near any significant piece, smallest kept out
+            var boxes = sig.Select(p => SKRectI.Inflate(p.Box, (int)limit * 4, (int)limit * 4)).ToList();
+            nodes.AddRange(stones.Where(r => r.Area >= 20 && !sig.Contains(r) && boxes.Any(b => b.IntersectsWith(r.Box))).Take(48));
+        }
+        var n = nodes.Count;
+        var parent = Enumerable.Range(0, n).ToArray();
+        int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+        var edges = nodes.Select(Edge).ToList();
+        var gapOf = new int[n];
+        for (var i = 0; i < n; i++)
+        for (var j = i + 1; j < n; j++)
+        {
+            var bi = SKRectI.Inflate(nodes[i].Box, (int)Math.Ceiling(limit), (int)Math.Ceiling(limit));
+            if (!bi.IntersectsWith(nodes[j].Box)) continue;
+            var (d, a, b) = Nearest(edges[i], edges[j]);
+            if (d > limit) continue;
+            if (CrossesLand(a, b, otherLand)) continue;
+            int ri = Find(i), rj = Find(j);
+            if (ri == rj) continue;
+            parent[rj] = ri;
+            gapOf[ri] = Math.Max(Math.Max(gapOf[ri], gapOf[rj]), (int)Math.Ceiling(d));
+        }
+        var groups = new List<PieceGroup>();
+        foreach (var g in Enumerable.Range(0, n).GroupBy(Find))
+        {
+            var bigOnes = g.Where(i => i < sig.Count).ToList();
+            if (bigOnes.Count == 0) continue; // islands only
+            var members = bigOnes.Count > 1 ? g.Select(i => nodes[i]).ToList() : [nodes[bigOnes[0]]];
+            // the fitter fills the water between the big pieces (their own nearest neighbour, islands aside);
+            // closing fills gaps up to twice its radius in theory, ragged coasts need about the whole gap
+            var bridge = 0;
+            if (bigOnes.Count > 1)
+                foreach (var i in bigOnes)
+                    bridge = Math.Max(bridge, (int)Math.Ceiling(bigOnes.Where(j => j != i).Min(j => Nearest(edges[i], edges[j]).D)));
+            groups.Add(new PieceGroup(Merge(members), bigOnes.Count > 1 ? Math.Max(bridge, gapOf[g.Key]) + 2 : 0));
+        }
+        return groups.OrderByDescending(g => g.Region.Area).ToList();
+    }
+
+    /// <summary>Points on a piece's outline: run ends, and the parts of runs with no land above or below (every 3 px).</summary>
+    private static List<SKPointI> Edge(Region r)
+    {
+        var pts = new List<SKPointI>();
+        var rows = new Dictionary<int, List<(int X0, int X1)>>();
+        foreach (var (y, x0, x1) in r.Runs)
+        {
+            if (!rows.TryGetValue(y, out var l)) rows[y] = l = new();
+            l.Add((x0, x1));
+        }
+        bool Covered(int x, int y) => rows.TryGetValue(y, out var l) && l.Any(q => x >= q.X0 && x < q.X1);
+        foreach (var (y, x0, x1) in r.Runs)
+        {
+            pts.Add(new SKPointI(x0, y));
+            if (x1 - 1 != x0) pts.Add(new SKPointI(x1 - 1, y));
+            for (var x = x0 + 3; x < x1 - 1; x += 3)
+                if (!Covered(x, y - 1) || !Covered(x, y + 1)) pts.Add(new SKPointI(x, y));
+        }
+        var step = Math.Max(1, pts.Count / 1200);
+        return step == 1 ? pts : pts.Where((_, i) => i % step == 0).ToList();
+    }
+
+    private static (double D, SKPointI A, SKPointI B) Nearest(List<SKPointI> a, List<SKPointI> b)
+    {
+        var best = long.MaxValue; SKPointI pa = default, pb = default;
+        foreach (var p in a)
+        foreach (var q in b)
+        {
+            long dx = p.X - q.X, dy = p.Y - q.Y, d = dx * dx + dy * dy;
+            if (d < best) { best = d; pa = p; pb = q; }
+        }
+        return (Math.Sqrt(best), pa, pb);
+    }
+
+    private static bool CrossesLand(SKPointI a, SKPointI b, Func<int, int, bool> otherLand)
+    {
+        var len = Math.Max(Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
+        for (var i = 0; i <= len; i++)
+        {
+            var t = len == 0 ? 0 : (double)i / len;
+            var x = (int)Math.Round(a.X + (b.X - a.X) * t);
+            var y = (int)Math.Round(a.Y + (b.Y - a.Y) * t);
+            if (otherLand(x, y)) return true;
+        }
+        return false;
+    }
+
     /// <summary>The pieces worth a label: the largest, and others at least <paramref name="minShare"/> of its area.</summary>
     public static List<Region> Significant(IReadOnlyList<Region> pieces, double minShare, long minPixels = 40)
     {
@@ -325,7 +500,7 @@ public static class StateLabels
     {
         options ??= new FitOptions();
         if (r.Area == 0 || width100 <= 0 || size100 <= 0) return null;
-        var grid = Grid.Build(r, obstacles, options.Bridge);
+        var grid = Grid.Build(r, obstacles, options.Bridge, options.Barrier);
         LabelFit? best = null;
         if (grid.HasObstacles) best = FitOnGrid(grid, grid.DistObstacles, width100, size100, options);
         var free = FitOnGrid(grid, grid.Dist, width100, size100, options);
@@ -344,7 +519,7 @@ public static class StateLabels
         public float[] DistObstacles = []; // the same with flag cells counted as outside
         public bool HasObstacles;
 
-        public static Grid Build(Region r, IReadOnlyList<SKRectI>? obstacles, int bridge)
+        public static Grid Build(Region r, IReadOnlyList<SKRectI>? obstacles, int bridge, Func<int, int, bool>? barrier = null)
         {
             var b = r.Box;
             var s = Math.Max(1, (int)Math.Ceiling(Math.Max(b.Width, b.Height) / 360.0));
@@ -379,7 +554,13 @@ public static class StateLabels
                 var grown = new bool[g.Inside.Length];
                 for (var i = 0; i < grown.Length; i++) grown[i] = g.Inside[i] || toLand[i] <= rc + 0.01f;
                 var depth = Edt(grown, g.W, g.H);
-                for (var i = 0; i < grown.Length; i++) if (!g.Inside[i] && depth[i] > rc + 0.01f) g.Inside[i] = true;
+                for (var i = 0; i < grown.Length; i++)
+                {
+                    if (g.Inside[i] || depth[i] <= rc + 0.01f) continue;
+                    // never across another country's land (only water and lines are bridged)
+                    if (barrier != null && barrier(g.OX + (i % g.W) * s + s / 2, g.OY + (i / g.W) * s + s / 2)) continue;
+                    g.Inside[i] = true;
+                }
             }
             g.Dist = Edt(g.Inside, g.W, g.H);
             if (obstacles is { Count: > 0 })

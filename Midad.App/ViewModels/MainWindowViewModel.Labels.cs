@@ -29,6 +29,15 @@ public partial class MainWindowViewModel
     [ObservableProperty] private double _outlineWidth = 3;
     [ObservableProperty] private bool _textShadow;
     [ObservableProperty] private Color _labelColor = Colors.Black;
+    [ObservableProperty] private Color _outlineColor = Colors.White;
+    [ObservableProperty] private bool _nationTint;
+
+    /// <summary>The Path toggle: on = curved label.</summary>
+    public bool TextCurved
+    {
+        get => TextPathIndex == 1;
+        set => TextPathIndex = value ? 1 : 0;
+    }
 
     private static IReadOnlyList<string>? _fontFamilies;
     /// <summary>The fonts installed on this computer, for the Font box.</summary>
@@ -140,7 +149,19 @@ public partial class MainWindowViewModel
         _labelDrag = kind;
         _labelHandle = handle;
         _labelStart = SelectedLabel!.Copy();
+        _labelStartLength = CurveLength(_labelStart);
         _labelListStart = LabelsCommand.Snapshot(_labelNode!.Labels!);
+    }
+
+    private float _labelStartLength;
+
+    /// <summary>Length of a curved label's path (0 when straight).</summary>
+    private static float CurveLength(MapLabel l)
+    {
+        using var path = l.CurvePath();
+        if (path == null) return 0;
+        using var m = new SKPathMeasure(path, false);
+        return m.Length;
     }
 
     private void LabelDrag(double x, double y)
@@ -158,6 +179,9 @@ public partial class MainWindowViewModel
                 l.Curve[_labelHandle * 2] = s0.Curve[_labelHandle * 2] + dx;
                 l.Curve[_labelHandle * 2 + 1] = s0.Curve[_labelHandle * 2 + 1] + dy;
                 l.X = (l.Curve[0] + l.Curve[4]) / 2; l.Y = (l.Curve[1] + l.Curve[5]) / 2;
+                // the text grows and shrinks with its curve (per the user), filling it as before
+                if (_labelStartLength > 1 && CurveLength(l) is var len and > 1)
+                    l.Scale = (float)Math.Clamp(Math.Round(s0.Scale * len / _labelStartLength, 1), 5, 2000);
                 break;
             case LabelDragKind.Scale:
                 var d0 = Math.Max(1, Math.Sqrt(Math.Pow(_labelDownX - s0.X, 2) + Math.Pow(_labelDownY - s0.Y, 2)));
@@ -365,6 +389,7 @@ public partial class MainWindowViewModel
 
     partial void OnTextPathIndexChanged(int value)
     {
+        OnPropertyChanged(nameof(TextCurved));
         EditSelectedLabel(value == 1 ? "Curve Label" : "Straighten Label", l =>
         {
             if (value == 1 && !l.IsCurved)
@@ -396,6 +421,9 @@ public partial class MainWindowViewModel
         TextOutline = s.Outline; OutlineWidth = s.OutlineWidth; TextShadow = s.Shadow;
         var c = LabelStyle.Parse(s.Color, SKColors.Black);
         LabelColor = Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
+        var oc = LabelStyle.Parse(s.OutlineColor, SKColors.White);
+        OutlineColor = Color.FromArgb(oc.Alpha, oc.Red, oc.Green, oc.Blue);
+        NationTint = s.NationTint;
         _syncingLabelBar = false;
     }
 
@@ -424,6 +452,7 @@ public partial class MainWindowViewModel
     partial void OnLetterSpacingChanged(double value) => StyleChanged("Letter Spacing", s => s with { Spacing = value });
     partial void OnTextOutlineChanged(bool value) => StyleChanged(value ? "Label Outline On" : "Label Outline Off", s => s with { Outline = value });
     partial void OnOutlineWidthChanged(double value) => StyleChanged("Outline Width", s => s with { OutlineWidth = Math.Clamp(value, 0, 50) });
+    partial void OnNationTintChanged(bool value) => StyleChanged(value ? "Nation Colour Text" : "One Text Colour", s => s with { NationTint = value });
     partial void OnTextShadowChanged(bool value) => StyleChanged(value ? "Label Shadow On" : "Label Shadow Off", s => s with { Shadow = value });
 
     /// <summary>The label colour button: the group takes the primary colour.</summary>
@@ -433,6 +462,15 @@ public partial class MainWindowViewModel
         var c = PrimaryColor;
         StyleChanged("Label Colour", s => s with { Color = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" });
         LabelColor = c;
+    }
+
+    /// <summary>The outline colour button: the group's outline takes the primary colour (alpha included: a see-through colour is a soft halo).</summary>
+    [RelayCommand]
+    private void UsePrimaryForOutline()
+    {
+        var c = PrimaryColor;
+        StyleChanged("Outline Colour", s => s with { OutlineColor = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}", Outline = true });
+        OutlineColor = c;
     }
 
     private sealed class LabelStyleCommand(string name, LabelGroup group, LabelStyle? before, LabelStyle after, Action<LabelGroup, LabelStyle?> apply) : IUndoCommand

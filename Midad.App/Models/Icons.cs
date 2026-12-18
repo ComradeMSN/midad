@@ -21,6 +21,8 @@ public static class Icons
     public static Geometry Move { get; } = P("M8,1.5 L8,14.5 M1.5,8 L14.5,8 M6,3.5 L8,1.5 L10,3.5 M6,12.5 L8,14.5 L10,12.5 M3.5,6 L1.5,8 L3.5,10 M12.5,6 L14.5,8 L12.5,10");
     /// <summary>Label nations: a curved baseline under a letter T (HOI4-style curved state names).</summary>
     public static Geometry LabelNations { get; } = P("M1.5,13.5 C5,9.5 11,9.5 14.5,13.5 M4.5,2.5 L11.5,2.5 M8,2.5 L8,9");
+    public static Geometry TextCurve { get; } = P("M1.5,13 C4.5,5.5 11.5,5.5 14.5,13 M3.6,8.2 L2,6.4 M8,5.9 L8,3 M12.4,8.2 L14,6.4");
+    public static Geometry NationTint { get; } = P("M2,13.5 L5.5,3 L9,13.5 M3.2,10 L7.8,10 M10.5,6.5 C12.5,9 14.5,10.5 14.5,12.2 A2,2 0 0 1 10.5,12.2 C10.5,10.5 10.5,9 10.5,6.5 Z");
     public static Geometry Text { get; } = P("M2.5,4 L2.5,2.5 L13.5,2.5 L13.5,4 M8,2.5 L8,13.5 M5.5,13.5 L10.5,13.5");
     public static Geometry Flag { get; } = P("M3.5,14.5 L3.5,1.5 M3.5,2.5 L12.5,2.5 L10.5,5.5 L12.5,8.5 L3.5,8.5");
 

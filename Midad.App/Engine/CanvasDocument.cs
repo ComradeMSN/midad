@@ -449,4 +449,6 @@ public sealed class MapSettings
     public Dictionary<LabelGroup, LabelStyle>? LabelStyles { get; set; }
     /// <summary>Label nations: a nation's other pieces of land get a label too when they are at least this % of its largest.</summary>
     public double? ExclavePct { get; set; }
+    /// <summary>Colours the user marked "Not a country" in a naming run (lakes, rivers, lines; #RRGGBB): never queued again.</summary>
+    public List<string>? NotCountries { get; set; }
 }

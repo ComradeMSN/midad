@@ -21,10 +21,25 @@ public sealed record LabelStyle
     public string OutlineColor { get; init; } = "#FFFFFFFF";
     public bool Shadow { get; init; }
     public string ShadowColor { get; init; } = "#B4000000";
+    /// <summary>Text in a deep shade of the label's country colour (<see cref="MapLabel.Nation"/>); labels without one use <see cref="Color"/>.</summary>
+    public bool NationTint { get; init; }
+
+    /// <summary>
+    /// The text colour of a label: with <see cref="NationTint"/>, the country's colour made deep (same hue, a little
+    /// more saturated, under half its lightness and at most 24%), the classic atlas look on top of a light halo.
+    /// </summary>
+    public SKColor FillFor(MapLabel l)
+    {
+        var plain = Parse(Color, SKColors.Black);
+        if (!NationTint || l.Nation is not { } n || !SKColor.TryParse(n, out var c)) return plain;
+        c.ToHsl(out var h, out var sat, out var lig);
+        return SKColor.FromHsl(h, Math.Min(100, sat * 1.15f + 8), Math.Min(24, lig * 0.45f)).WithAlpha(plain.Alpha);
+    }
 
     public static LabelStyle DefaultFor(LabelGroup g) => g switch
     {
-        LabelGroup.States => new LabelStyle { Size = 40, Bold = true, Spacing = 6, Color = "#FF1E1E1E" },
+        // deep country-colour text on a soft light halo (per the user: something better than black on white)
+        LabelGroup.States => new LabelStyle { Size = 40, Bold = true, Spacing = 6, Color = "#FF1E1E1E", NationTint = true, OutlineColor = "#A6FFFFFF", OutlineWidth = 3 },
         LabelGroup.Regions => new LabelStyle { Size = 24, Italic = true, Spacing = 3, Color = "#FF3A3A3A" },
         LabelGroup.Cities => new LabelStyle { Size = 18, Color = "#FF000000" },
         LabelGroup.Seas => new LabelStyle { Size = 28, Italic = true, Spacing = 5, Color = "#FFC9D6E3", OutlineWidth = 2, OutlineColor = "#FF1F3650" },
@@ -127,7 +142,7 @@ public static class LabelRender
         var shaped = TextShaper.Shape(text, tf, size, (float)(s.Spacing * l.Scale / 100.0));
         if (shaped.IsEmpty) return null;
         var m = shaped.Font.Metrics;
-        var pad = (float)((s.Outline ? s.OutlineWidth : 0) + (s.Shadow ? size * 0.12 + 4 : 0)) + 3;
+        var pad = (float)((s.Outline ? OutlineOf(l, s) : 0) + (s.Shadow ? size * 0.12 + 4 : 0)) + 3;
         if (l.CurvePath() is { } path)
         {
             using var measure = new SKPathMeasure(path, false);
@@ -162,6 +177,9 @@ public static class LabelRender
         var local = new SKRect(-pad, m.Ascent - pad, shaped.Width + pad, m.Descent + pad);
         return new Prepared(shaped, shaped.ToBlob()!, mx.MapRect(local), mx, null, 0);
     }
+
+    /// <summary>A label's outline width: the group's width at 100%, growing and shrinking with the label (a small label keeps a thin halo).</summary>
+    public static float OutlineOf(MapLabel l, LabelStyle s) => s.OutlineWidth <= 0 ? 0 : (float)Math.Max(0.5, s.OutlineWidth * l.Scale / 100.0);
 
     /// <summary>Width of a text in a group's style at 100% (letter spacing included), in map pixels; 0 when empty.</summary>
     public static float TextWidth(string text, LabelStyle s)
@@ -221,19 +239,19 @@ public static class LabelRender
                     IsAntialias = true, Color = LabelStyle.Parse(s.ShadowColor, new SKColor(0, 0, 0, 180)),
                     MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, Math.Max(0.5f, size * 0.05f)),
                 };
-                if (s.Outline) { sp.Style = SKPaintStyle.StrokeAndFill; sp.StrokeWidth = (float)s.OutlineWidth * 2; sp.StrokeJoin = SKStrokeJoin.Round; }
+                if (s.Outline) { sp.Style = SKPaintStyle.StrokeAndFill; sp.StrokeWidth = OutlineOf(l, s) * 2; sp.StrokeJoin = SKStrokeJoin.Round; }
                 c.DrawText(p.Blob, off, off, sp);
             }
             if (s.Outline && s.OutlineWidth > 0)
             {
                 using var op = new SKPaint
                 {
-                    IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = (float)s.OutlineWidth * 2, StrokeJoin = SKStrokeJoin.Round,
+                    IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = OutlineOf(l, s) * 2, StrokeJoin = SKStrokeJoin.Round,
                     Color = LabelStyle.Parse(s.OutlineColor, SKColors.White),
                 };
                 c.DrawText(p.Blob, 0, 0, op);
             }
-            using var fp = new SKPaint { IsAntialias = true, Color = LabelStyle.Parse(s.Color, SKColors.Black) };
+            using var fp = new SKPaint { IsAntialias = true, Color = s.FillFor(l) };
             c.DrawText(p.Blob, 0, 0, fp);
             c.Restore();
         }

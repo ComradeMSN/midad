@@ -144,10 +144,15 @@ public partial class MainWindowViewModel
                 var small = new List<string>();
                 var none = new List<string>();
                 var keptN = 0;
-                var masks = StateLabels.ColorMasks(sources, w, h, bg, wantedColours);
+                // every land colour (countries without flags too): a label may cross water, never a neighbour
+                var allColours = wantedColours.Concat(LandColours(sources, w, h, bg).Where(c => !wantedColours.Contains(c))).ToList();
+                var masks = StateLabels.ColorMasks(sources, w, h, bg, allColours);
+                var land = Classify(masks, allColours, share, w, h, out _, out _, out _);
                 for (var ci = 0; ci < wantedColours.Count; ci++)
                 {
                     var colour = wantedColours[ci];
+                    var self = masks[ci];
+                    bool Other(int x, int y) => land.Get(x, y) && !self.Get(x, y);
                     var pieces = StateLabels.Components(masks[ci], StateLabels.DefaultBridge);
                     var nations = jobs.Where(j => j.Color == colour).ToList();
                     // each piece belongs to the nation whose flag stands on it, else to the nearest flag
@@ -172,10 +177,11 @@ public partial class MainWindowViewModel
                         var mine = StateLabels.Significant(owned[n], share);
                         if (mine.Count == 0) { none.Add(n.En.Length > 0 ? n.En : n.Ar); continue; }
                         var placed = 0;
-                        foreach (var p in mine)
+                        foreach (var g in StateLabels.JoinAcrossWater(mine, Other, owned[n]))
                         {
+                            var p = g.Region;
                             if (kept.Any(l => l.Nation == n.Key && p.Contains((int)l.Anchor.X, (int)l.Anchor.Y))) { keptN++; placed++; continue; }
-                            var fit = StateLabels.Fit(p, n.Width, size100, opts, obstacles);
+                            var fit = StateLabels.Fit(p, n.Width, size100, g.Options(opts, Other), obstacles);
                             if (fit == null) continue;
                             res.Add((n, fit));
                             placed++;
@@ -281,6 +287,8 @@ public partial class MainWindowViewModel
 
     private Region? _fitPiece;      // the piece a label being typed is fitted to (refitted as its name grows)
     private string? _fitLabelId;
+    private FitOptions? _fitOptions; // the naming run's options for the piece (labels may cross water)
+    private (Region Region, FitOptions Options)? _queueFit; // set by the naming run around NewLabel
 
     /// <summary>The piece of the selection holding (x, y), else its largest piece.</summary>
     private static Region? SelectionPiece(SelectionMask sel, double x, double y)
@@ -309,14 +317,14 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>Fits a label to a piece for its current text (or a typical name while it has none). False when too small.</summary>
-    private bool FitLabelTo(MapLabel l, Region piece)
+    private bool FitLabelTo(MapLabel l, Region piece, FitOptions? options = null)
     {
         var s = StyleOf(l.Group);
         var width = NameWidth(l.TextEn, l.TextAr, s);
         if (width <= 0) width = LabelRender.TextWidth("COUNTRY", s);
         var era = _labelNode != null ? EraOf(_labelNode) : ActiveEra;
         var obstacles = FlagLayersIn(era).SelectMany(n => n.PlacedFlags!).Select(f => FlagRender.Bounds(f, CurrentFlagLook)).ToList();
-        var fit = StateLabels.Fit(piece, width, (float)s.Size, FitOptionsFor(s), obstacles);
+        var fit = StateLabels.Fit(piece, width, (float)s.Size, options ?? FitOptionsFor(s), obstacles);
         if (fit == null) return false;
         ApplyFit(l, fit);
         return true;
@@ -328,9 +336,15 @@ public partial class MainWindowViewModel
     /// </summary>
     private void FitNewLabelToSelection(MapLabel l, double x, double y)
     {
-        _fitPiece = null; _fitLabelId = null;
-        if (Selection is not { IsEmpty: false } sel || !sel.Get((int)x, (int)y)) return;
-        var piece = SelectionPiece(sel, x, y);
+        _fitPiece = null; _fitLabelId = null; _fitOptions = null;
+        Region? piece;
+        FitOptions? options = null;
+        if (_queueFit is { } q) { piece = q.Region; options = q.Options; }
+        else
+        {
+            if (Selection is not { IsEmpty: false } sel || !sel.Get((int)x, (int)y)) return;
+            piece = SelectionPiece(sel, x, y);
+        }
         if (piece == null) return;
         var era = ActiveEra;
         var src = _labelNode != null ? NationSources(_labelNode) : [];
@@ -342,14 +356,14 @@ public partial class MainWindowViewModel
         }
         else if (colour is { Alpha: >= 200 } c && !NationColor.Ignored(c, Document.Background)) l.Nation = Hex(c);
         l.Group = LabelGroup.States;
-        if (!FitLabelTo(l, piece)) { StatusMessage = "This piece is too small for a fitted label: the label was placed as usual"; return; }
-        _fitPiece = piece; _fitLabelId = l.Id;
+        if (!FitLabelTo(l, piece, options)) { StatusMessage = "This piece is too small for a fitted label: the label was placed as usual"; return; }
+        _fitPiece = piece; _fitLabelId = l.Id; _fitOptions = options;
     }
 
     /// <summary>While a fitted label's name is typed, it is refitted to its piece.</summary>
     private void RefitWhileTyping(MapLabel l)
     {
-        if (_fitPiece is { } p && _fitLabelId == l.Id) FitLabelTo(l, p);
+        if (_fitPiece is { } p && _fitLabelId == l.Id) FitLabelTo(l, p, _fitOptions);
     }
 
     /// <summary>

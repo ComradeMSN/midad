@@ -405,11 +405,10 @@
               <CheckBox Classes="compact" Content="Lock Aspect" IsChecked="{Binding LockAspect}" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowTextPath}">
-              <TextBlock Classes="lbl" Text="Path" />
-              <StackPanel Orientation="Horizontal">
-                <RadioButton Classes="seg" GroupName="textpath" Content="Straight" Padding="6,0" ToolTip.Tip="Straight label (turn it with the Angle box)" IsChecked="{Binding TextPathIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=0}" />
-                <RadioButton Classes="seg" GroupName="textpath" Content="Curved" Padding="6,0" ToolTip.Tip="Curved label: drag its 3 handles (start, middle, end) to bend it" IsChecked="{Binding TextPathIndex, Converter={x:Static c:IndexConverter.Instance}, ConverterParameter=1}" />
-              </StackPanel>
+              <ToggleButton Classes="flat hl" IsChecked="{Binding TextCurved}"
+                            ToolTip.Tip="Curved label (T cycles it). On: drag the 3 handles (start, middle, end) to bend it. Off: a straight label you turn with the Angle box">
+                <Path Classes="icon" Data="{x:Static m:Icons.TextCurve}" />
+              </ToggleButton>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowTextGroup}">
               <TextBlock Classes="lbl" Text="Group" />
@@ -418,19 +417,26 @@
               </ComboBox>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowFont}">
-              <ComboBox Classes="compact" Width="130" ItemsSource="{Binding FontFamilies}" SelectedItem="{Binding FontName}" ToolTip.Tip="Font of this group" />
+              <ComboBox Classes="compact" Width="96" ItemsSource="{Binding FontFamilies}" SelectedItem="{Binding FontName}" ToolTip.Tip="Font of this group" />
               <c:NumericStepper Width="56" Minimum="2" Maximum="2000" Value="{Binding FontSize}" ToolTip.Tip="Text size of this group in map pixels" />
               <ToggleButton Classes="flat hl" IsChecked="{Binding FontBold}" ToolTip.Tip="Bold"><TextBlock Text="B" FontWeight="Bold" /></ToggleButton>
               <ToggleButton Classes="flat hl" IsChecked="{Binding FontItalic}" ToolTip.Tip="Italic"><TextBlock Text="I" FontStyle="Italic" FontFamily="Georgia" /></ToggleButton>
               <TextBlock Classes="lbl" Text="Spacing" Margin="4,0" />
-              <c:NumericStepper Width="52" Minimum="-20" Maximum="200" Value="{Binding LetterSpacing}" ToolTip.Tip="Space between letters in pixels (joined Arabic letters are never pulled apart)" />
-              <Button Classes="flat" Width="22" Height="22" Margin="4,0,0,0" Command="{Binding UsePrimaryForLabelsCommand}" ToolTip.Tip="Text colour of this group: click to use the primary colour">
+              <c:NumericStepper Width="44" Minimum="-20" Maximum="200" Value="{Binding LetterSpacing}" ToolTip.Tip="Space between letters in pixels (joined Arabic letters are never pulled apart)" />
+              <Button Classes="flat" Width="22" Height="22" Margin="4,0,0,0" Command="{Binding UsePrimaryForLabelsCommand}" ToolTip.Tip="Text colour of this group: click to use the primary colour (pick one first with the Colors panel, K, or a swatch)">
                 <Border Width="14" Height="14" BorderBrush="#808080" BorderThickness="1"><Border.Background><SolidColorBrush Color="{Binding LabelColor}" /></Border.Background></Border>
               </Button>
+              <ToggleButton Classes="flat hl" IsChecked="{Binding NationTint}"
+                            ToolTip.Tip="Nation colour: each label's text is a deep shade of its country's colour (labels made from flags or the naming run know their country). Off: every label uses the text colour">
+                <Path Classes="icon" Data="{x:Static m:Icons.NationTint}" />
+              </ToggleButton>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowOutline}">
               <CheckBox Classes="compact" Content="Outline" IsChecked="{Binding TextOutline}" ToolTip.Tip="Outline around the letters of this group" />
-              <c:NumericStepper Width="48" Minimum="0" Maximum="50" Value="{Binding OutlineWidth}" IsEnabled="{Binding TextOutline}" ToolTip.Tip="Outline width in pixels" />
+              <c:NumericStepper Width="44" Minimum="0" Maximum="50" Value="{Binding OutlineWidth}" IsEnabled="{Binding TextOutline}" ToolTip.Tip="Outline width in pixels at the group's size (it grows and shrinks with each label)" />
+              <Button Classes="flat" Width="22" Height="22" Command="{Binding UsePrimaryForOutlineCommand}" IsEnabled="{Binding TextOutline}" ToolTip.Tip="Outline colour of this group: click to use the primary colour (its alpha too, so a see-through colour gives a soft halo)">
+                <Border Width="14" Height="14" BorderBrush="#808080" BorderThickness="1"><Border.Background><SolidColorBrush Color="{Binding OutlineColor}" /></Border.Background></Border>
+              </Button>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowShadow}">
               <CheckBox Classes="compact" Content="Shadow" IsChecked="{Binding TextShadow}" ToolTip.Tip="Soft drop shadow under the letters of this group" />
@@ -438,13 +444,16 @@
             <StackPanel Classes="opt" IsVisible="{Binding IsNaming}">
               <TextBlock Classes="lbl" Text="{Binding NamingText}" FontWeight="SemiBold" />
               <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" Content="Skip" Command="{Binding NamingSkipCommand}" ToolTip.Tip="Leave this country without a name and go to the next" />
+              <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" Content="Not a country" Command="{Binding NotACountryCommand}" ToolTip.Tip="This colour is water or a line (a lake, a river, a coloured border): skip it, and never ask about it again on this map" />
               <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" Content="Stop" Command="{Binding StopNamingCommand}" ToolTip.Tip="Stop naming countries (Esc). The names typed so far stay" />
+              <ToggleButton Classes="flat hl" Width="NaN" Height="22" Padding="6,0" Content="Full bar" IsChecked="{Binding NamingFullBar}" ToolTip.Tip="Show every Text option while naming (off: only the name boxes, Skip and Stop)" />
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding HasSelectedLabel}">
               <TextBlock Classes="lbl" Text="ENG" />
               <TextBox Name="LabelEnBox" Classes="num" Width="140" Text="{Binding LabelTextEn}" KeyDown="LabelText_KeyDown" ToolTip.Tip="English text of the selected label (Enter: done)" />
               <TextBlock Classes="lbl" Text="AR" Margin="6,0,4,0" />
               <TextBox Name="LabelArBox" Classes="num" Width="140" Text="{Binding LabelTextAr}" FlowDirection="RightToLeft" KeyDown="LabelText_KeyDown" ToolTip.Tip="Arabic text of the selected label (Enter: done)" />
+              <StackPanel Orientation="Horizontal" IsVisible="{Binding ShowLabelExtras}">
               <TextBlock Classes="lbl" Text="Size" Margin="6,0,4,0" />
               <c:NumericStepper Width="56" Minimum="5" Maximum="2000" Increment="5" Value="{Binding LabelScale}" ToolTip.Tip="This label's size, % of its group's size (or drag a corner)" />
               <TextBlock Classes="lbl" Text="%" Margin="2,0,6,0" />
@@ -457,6 +466,7 @@
                   <TextBlock Text="Fit" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
+              </StackPanel>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowFlagHeight}" ToolTip.Tip="Height of new flags in map pixels (it follows the last flag you placed or resized). Changes the selected flag too. [ and ] or Alt+Wheel change it">
               <TextBlock Classes="lbl" Text="Height" />
