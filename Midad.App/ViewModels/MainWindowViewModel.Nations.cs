@@ -32,8 +32,11 @@ public sealed partial class NationRow : ObservableObject
     public IBrush? ColorBrush { get; }
     public bool HasColor => ColorBrush != null;
     public string Hex { get; } = "";
+    /// <summary>Labels of this nation (its colour) in its era.</summary>
+    public int LabelCount { get; init; }
     public string Tip => $"{Name}{(Era.Length > 0 ? $"  ({Era})" : "")}\n" +
         (HasColor ? $"Territory colour {Hex}" : "No territory colour found under this flag") +
+        (LabelCount > 0 ? $"\nLabels on the map: {LabelCount}" : HasColor ? "\nNo label yet: right-click, Label its land" : "") +
         "\nClick: find it on the map. Double-click: rename. Right-click: more";
     [ObservableProperty] private bool _isCurrent;
 }
@@ -205,7 +208,10 @@ public partial class MainWindowViewModel
             var text = FlagLibrary.Norm($"{f.NameEn} {f.NameAr} {era?.Name} {f.Year} {hex}");
             if (!words.All(text.Contains)) continue;
             shown++;
-            Group(era)!.Rows.Add(new NationRow(r, name, era?.Name ?? "Global", NationThumb(f)) { IsCurrent = IsSelectedFlag(r) });
+            Group(era)!.Rows.Add(new NationRow(r, name, era?.Name ?? "Global", NationThumb(f))
+            {
+                IsCurrent = IsSelectedFlag(r), LabelCount = f.Color is { } lc ? NationLabelCount(era, lc) : 0,
+            });
         }
         NationGroups.Clear();
         foreach (var g in groups.Where(g => g.Rows.Count > 0))

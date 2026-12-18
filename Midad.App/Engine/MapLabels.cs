@@ -55,13 +55,24 @@ public sealed class MapLabel
     public float Scale { get; set; } = 100;
     /// <summary>Curved labels: start, middle and end of the curve (the text sits on it, centred). Null = straight.</summary>
     public float[]? Curve { get; set; }
+    /// <summary>
+    /// The nation this label names (its territory colour, #RRGGBB), set by automatic labelling and by labels fitted
+    /// to an area. Null for ordinary labels.
+    /// </summary>
+    public string? Nation { get; set; }
+    /// <summary>Placed by "Label nations" and not touched by hand since: labelling again replaces it.</summary>
+    public bool Auto { get; set; }
 
     public bool IsCurved => Curve is { Length: 6 };
+
+    /// <summary>The point the label sits on: the middle handle of a curved label, else its centre.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SKPoint Anchor => Curve is { Length: 6 } c ? new SKPoint(c[2], c[3]) : new SKPoint(X, Y);
 
     public MapLabel Copy() => new()
     {
         Id = Id, TextEn = TextEn, TextAr = TextAr, Group = Group, X = X, Y = Y, Angle = Angle, Scale = Scale,
-        Curve = Curve?.ToArray(),
+        Curve = Curve?.ToArray(), Nation = Nation, Auto = Auto,
     };
 
     public string TextFor(bool arabic) => (arabic && TextAr.Trim().Length > 0 ? TextAr : TextEn).Trim();
@@ -150,6 +161,16 @@ public static class LabelRender
             .PostConcat(SKMatrix.CreateTranslation(l.X, l.Y));
         var local = new SKRect(-pad, m.Ascent - pad, shaped.Width + pad, m.Descent + pad);
         return new Prepared(shaped, shaped.ToBlob()!, mx.MapRect(local), mx, null, 0);
+    }
+
+    /// <summary>Width of a text in a group's style at 100% (letter spacing included), in map pixels; 0 when empty.</summary>
+    public static float TextWidth(string text, LabelStyle s)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return 0;
+        var tf = TextShaper.Typeface(s.Font, s.Bold, s.Italic, TextShaper.HasArabic(text));
+        var shaped = TextShaper.Shape(text, tf, (float)Math.Max(2, s.Size), (float)s.Spacing);
+        return shaped.IsEmpty ? 0 : shaped.Width;
     }
 
     /// <summary>The area a label draws on (letters, outline and shadow), in map pixels.</summary>

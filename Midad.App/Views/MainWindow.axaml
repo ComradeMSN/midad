@@ -179,6 +179,7 @@
             <MenuItem Header="Add New Layer" InputGesture="Ctrl+Shift+N" Command="{Binding NewLayerCommand}" />
             <MenuItem Header="New Era" Command="{Binding NewEraCommand}" />
             <MenuItem Header="Clone Era" InputGesture="Ctrl+Shift+Y" Command="{Binding CloneEraCommand}" />
+            <MenuItem Header="Label Nations" InputGesture="Ctrl+Shift+L" Command="{Binding LabelNationsCommand}" />
             <MenuItem Header="Add Glow FX" Command="{Binding AddGlowFxCommand}" />
             <Separator />
             <MenuItem Header="Duplicate Layer" InputGesture="Ctrl+Shift+D" Command="{Binding DuplicateLayerCommand}" />
@@ -443,6 +444,13 @@
               <TextBlock Classes="lbl" Text="%" Margin="2,0,6,0" />
               <TextBlock Classes="lbl" Text="Angle" />
               <c:NumericStepper Width="56" Minimum="-180" Maximum="180" Value="{Binding LabelAngle}" ToolTip.Tip="Turn this straight label, in degrees" />
+              <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" Margin="6,0,0,0" Command="{Binding FitLabelCommand}"
+                      ToolTip.Tip="Fit: curve and size this label to fill its land. With a selection (Magic Wand, Lasso): the selected piece under the label. Without: the land of its country's colour where it sits">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Path Classes="icon" Data="{x:Static m:Icons.LabelNations}" />
+                  <TextBlock Text="Fit" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
             </StackPanel>
             <StackPanel Classes="opt" IsVisible="{Binding ShowFlagHeight}" ToolTip.Tip="Height of new flags in map pixels (it follows the last flag you placed or resized). Changes the selected flag too. [ and ] or Alt+Wheel change it">
               <TextBlock Classes="lbl" Text="Height" />
@@ -895,6 +903,23 @@
                 <Path Classes="icon" Data="{x:Static m:Icons.Close}" />
               </Button>
             </Grid>
+            <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0" Padding="6,0">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center"
+                            ToolTip.Tip="A nation's other pieces of land (exclaves, islands) get their own label when at least this big, as a % of its largest piece">
+                  <TextBlock Classes="lbl" Text="Exclaves from" Margin="0,0,4,0" />
+                  <c:NumericStepper Width="48" Minimum="1" Maximum="100" Value="{Binding ExclaveShare}" />
+                  <TextBlock Classes="lbl" Text="%" Margin="2,0,0,0" />
+                </StackPanel>
+                <Button Classes="flat" Width="NaN" Height="22" Padding="6,0" HorizontalAlignment="Left" VerticalAlignment="Center" Command="{Binding LabelNationsCommand}"
+                        ToolTip.Tip="Label nations (Ctrl+Shift+L): every flag of the active era names its land. All land of the flag's colour is found; the largest piece and big exclaves get a curved label that fills them (ENG and AR from the flag). Labels you moved or bent stay; the others are redone. One undo step">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <Path Classes="icon" Data="{x:Static m:Icons.LabelNations}" />
+                    <TextBlock Text="Label nations" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </DockPanel>
+            </Border>
             <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="0,1,0,0" Padding="6,0">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
